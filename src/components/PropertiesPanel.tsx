@@ -1,0 +1,1284 @@
+import React, { useMemo, useState } from 'react';
+import {
+  Activity,
+  Database,
+  Layout,
+  Palette,
+  Sliders,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
+import {
+  AggregationType,
+  BackgroundConfig,
+  DashboardProject,
+  DashboardWidget,
+  MenuStyle,
+  NumberFormatType,
+  RegressionType,
+  SlicerDisplayMode,
+  WidgetType,
+} from '../types/dashboard';
+import { DASHBOARD_THEMES, getThemeById } from '../engine/themes';
+
+interface Props {
+  project: DashboardProject;
+  selectedWidget: DashboardWidget | null;
+  onUpdateWidget: (id: string, patch: Partial<DashboardWidget>) => void;
+  onUpdateProject: (patch: Partial<DashboardProject>) => void;
+  onFocusFormulaBar?: () => void;
+}
+
+type InspectorTab = 'data' | 'analytics' | 'style' | 'page';
+
+const WIDGET_TYPE_LABELS: { value: WidgetType; label: string }[] = [
+  { value: 'kpi', label: 'Card KPI (Fórmula Excel)' },
+  { value: 'bar', label: 'Colunas Verticais' },
+  { value: 'horizontalBar', label: 'Barras Horizontais' },
+  { value: 'line', label: 'Linhas' },
+  { value: 'area', label: 'Área com Gradiente' },
+  { value: 'combo', label: 'Combinado (Coluna + Linha)' },
+  { value: 'pie', label: 'Pizza' },
+  { value: 'donut', label: 'Rosca (Donut)' },
+  { value: 'scatter', label: 'Dispersão (Scatter X×Y)' },
+  { value: 'funnel', label: 'Funil' },
+  { value: 'gauge', label: 'Velocímetro (Meta)' },
+  { value: 'treemap', label: 'Treemap' },
+  { value: 'radar', label: 'Radar' },
+  { value: 'matrix', label: 'Matriz Dinâmica (Pivot)' },
+  { value: 'table', label: 'Tabela de Dados' },
+  { value: 'slicer', label: 'Filtro (Slicer)' },
+  { value: 'text', label: 'Texto / Cabeçalho' },
+];
+
+export const PropertiesPanel: React.FC<Props> = ({
+  project,
+  selectedWidget,
+  onUpdateWidget,
+  onUpdateProject,
+  onFocusFormulaBar,
+}) => {
+  const [tab, setTab] = useState<InspectorTab>('data');
+  const activeTab: InspectorTab = selectedWidget ? tab : 'page';
+
+  const integratedSheets = useMemo(
+    () => project.sheets.filter((s) => s.integrated),
+    [project.sheets],
+  );
+
+  const currentSheet = useMemo(() => {
+    if (!selectedWidget) return integratedSheets[0];
+    return (
+      integratedSheets.find((s) => s.name === selectedWidget.sheetName) ??
+      integratedSheets[0]
+    );
+  }, [integratedSheets, selectedWidget]);
+
+  const theme = getThemeById(project.themeId);
+  const bg: BackgroundConfig = project.customBackground ?? theme.background;
+
+  const updateStyle = (patch: Partial<DashboardWidget['style']>) => {
+    if (!selectedWidget) return;
+    onUpdateWidget(selectedWidget.id, {
+      style: { ...selectedWidget.style, ...patch },
+    });
+  };
+
+  const updateAnalytics = (patch: Partial<DashboardWidget['analytics']>) => {
+    if (!selectedWidget) return;
+    onUpdateWidget(selectedWidget.id, {
+      analytics: { ...selectedWidget.analytics, ...patch },
+    });
+  };
+
+  const updateBackground = (patch: Partial<BackgroundConfig>) => {
+    onUpdateProject({
+      customBackground: { ...bg, ...patch },
+    });
+  };
+
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      updateBackground({
+        mode: 'image',
+        imageDataUrl: String(reader.result),
+      });
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const selectClass =
+    'w-full rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-indigo-500';
+  const inputClass =
+    'w-full rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-indigo-500';
+  const labelClass = 'mb-1 block text-[11px] font-medium text-slate-400';
+
+  return (
+    <aside className="flex w-80 shrink-0 flex-col border-l border-slate-800 bg-slate-950/95 text-slate-100">
+      {/* Tabs */}
+      <div className="grid grid-cols-4 border-b border-slate-800 p-1.5 text-[11px] font-semibold">
+        <button
+          onClick={() => setTab('data')}
+          disabled={!selectedWidget}
+          className={`flex flex-col items-center gap-1 rounded-lg py-1.5 transition ${
+            activeTab === 'data'
+              ? 'bg-indigo-600 text-white'
+              : 'text-slate-400 hover:bg-slate-800/70 disabled:opacity-35'
+          }`}
+        >
+          <Database className="h-3.5 w-3.5" />
+          Dados
+        </button>
+        <button
+          onClick={() => setTab('analytics')}
+          disabled={!selectedWidget}
+          className={`flex flex-col items-center gap-1 rounded-lg py-1.5 transition ${
+            activeTab === 'analytics'
+              ? 'bg-indigo-600 text-white'
+              : 'text-slate-400 hover:bg-slate-800/70 disabled:opacity-35'
+          }`}
+        >
+          <Activity className="h-3.5 w-3.5" />
+          Analytics
+        </button>
+        <button
+          onClick={() => setTab('style')}
+          disabled={!selectedWidget}
+          className={`flex flex-col items-center gap-1 rounded-lg py-1.5 transition ${
+            activeTab === 'style'
+              ? 'bg-indigo-600 text-white'
+              : 'text-slate-400 hover:bg-slate-800/70 disabled:opacity-35'
+          }`}
+        >
+          <Sliders className="h-3.5 w-3.5" />
+          Estilo
+        </button>
+        <button
+          onClick={() => setTab('page')}
+          className={`flex flex-col items-center gap-1 rounded-lg py-1.5 transition ${
+            activeTab === 'page'
+              ? 'bg-indigo-600 text-white'
+              : 'text-slate-400 hover:bg-slate-800/70'
+          }`}
+        >
+          <Palette className="h-3.5 w-3.5" />
+          Página
+        </button>
+      </div>
+
+      {/* Content */}
+      <div className="flex-1 space-y-4 overflow-y-auto p-3.5">
+        {activeTab === 'data' && selectedWidget && (
+          <>
+            <div>
+              <label className={labelClass}>Tipo de Visual</label>
+              <select
+                value={selectedWidget.type}
+                onChange={(e) =>
+                  onUpdateWidget(selectedWidget.id, { type: e.target.value as WidgetType })
+                }
+                className={selectClass}
+              >
+                {WIDGET_TYPE_LABELS.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2.5">
+              <div>
+                <label className={labelClass}>Título do Visual</label>
+                <input
+                  value={selectedWidget.title}
+                  onChange={(e) => onUpdateWidget(selectedWidget.id, { title: e.target.value })}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Subtítulo (opcional)</label>
+                <input
+                  value={selectedWidget.subtitle || ''}
+                  onChange={(e) => onUpdateWidget(selectedWidget.id, { subtitle: e.target.value })}
+                  className={inputClass}
+                  placeholder="Ex: Dados atualizados do Excel"
+                />
+              </div>
+            </div>
+
+            {selectedWidget.type === 'text' ? (
+              <div className="space-y-3">
+                <div>
+                  <label className={labelClass}>Conteúdo (suporta {'{=SOMA(Vendas[Receita])}'})</label>
+                  <textarea
+                    rows={4}
+                    value={selectedWidget.textContent || ''}
+                    onChange={(e) =>
+                      onUpdateWidget(selectedWidget.id, { textContent: e.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className={labelClass}>Tamanho</label>
+                    <select
+                      value={selectedWidget.textSize || 'lg'}
+                      onChange={(e) =>
+                        onUpdateWidget(selectedWidget.id, {
+                          textSize: e.target.value as DashboardWidget['textSize'],
+                        })
+                      }
+                      className={selectClass}
+                    >
+                      <option value="sm">Pequeno</option>
+                      <option value="md">Normal</option>
+                      <option value="lg">Grande</option>
+                      <option value="xl">Extra Grande</option>
+                      <option value="2xl">Título Hero</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={labelClass}>Alinhamento</label>
+                    <select
+                      value={selectedWidget.textAlign || 'left'}
+                      onChange={(e) =>
+                        onUpdateWidget(selectedWidget.id, {
+                          textAlign: e.target.value as DashboardWidget['textAlign'],
+                        })
+                      }
+                      className={selectClass}
+                    >
+                      <option value="left">Esquerda</option>
+                      <option value="center">Centro</option>
+                      <option value="right">Direita</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label className={labelClass}>Aba do Excel (Fonte de Dados)</label>
+                  <select
+                    value={selectedWidget.sheetName || currentSheet?.name || ''}
+                    onChange={(e) =>
+                      onUpdateWidget(selectedWidget.id, { sheetName: e.target.value })
+                    }
+                    className={selectClass}
+                  >
+                    {integratedSheets.map((s) => (
+                      <option key={s.id} value={s.name}>
+                        {s.name} ({s.rows.length} linhas)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* KPI Formula Mode — editado na Barra de Fórmulas superior */}
+                {selectedWidget.type === 'kpi' && (
+                  <div className="space-y-2 rounded-xl border border-indigo-500/30 bg-indigo-500/8 p-3">
+                    <label className="flex cursor-pointer items-center justify-between text-xs font-semibold text-indigo-300">
+                      <span className="flex items-center gap-1.5">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Usar Fórmula Estilo Excel
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedWidget.useExcelFormula)}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, {
+                            useExcelFormula: e.target.checked,
+                            excelFormula:
+                              selectedWidget.excelFormula ||
+                              `=SOMA(${currentSheet?.name || 'Vendas'}[${selectedWidget.valueField || currentSheet?.columns.find((c) => c.type === 'number')?.name || 'Receita'}])`,
+                          })
+                        }
+                        className="accent-indigo-500"
+                      />
+                    </label>
+                    {selectedWidget.useExcelFormula && (
+                      <button
+                        type="button"
+                        onClick={onFocusFormulaBar}
+                        className="w-full rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-200 transition hover:bg-indigo-600/35"
+                      >
+                        ↑ Editar na Barra de Fórmulas Superior
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Slicer Fields */}
+                {selectedWidget.type === 'slicer' && currentSheet && (
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className={labelClass}>Coluna do Filtro</label>
+                      <select
+                        value={selectedWidget.slicerField || ''}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, { slicerField: e.target.value })
+                        }
+                        className={selectClass}
+                      >
+                        {currentSheet.columns.map((c) => (
+                          <option key={c.name} value={c.name}>
+                            {c.name} ({c.type})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className={labelClass}>Estilo do Filtro</label>
+                      <select
+                        value={selectedWidget.slicerMode || 'buttons'}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, {
+                            slicerMode: e.target.value as SlicerDisplayMode,
+                          })
+                        }
+                        className={selectClass}
+                      >
+                        <option value="dateRange">Filtro de Data (De / Até + Trimestres)</option>
+                        <option value="buttons">Botões / Chips Modernos</option>
+                        <option value="dropdown">Lista Suspensa (Dropdown)</option>
+                        <option value="list">Lista com Checkboxes</option>
+                        <option value="range">Slider Numérico (Intervalo)</option>
+                      </select>
+                    </div>
+                    <label className="flex items-center justify-between text-xs text-slate-300">
+                      <span>Sincronizar em todas as páginas</span>
+                      <input
+                        type="checkbox"
+                        checked={selectedWidget.slicerGlobal !== false}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, { slicerGlobal: e.target.checked })
+                        }
+                        className="accent-indigo-500"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {/* Matrix Fields */}
+                {selectedWidget.type === 'matrix' && currentSheet && (
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className={labelClass}>Linhas da Matriz</label>
+                      <select
+                        value={selectedWidget.matrixRowField || ''}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, { matrixRowField: e.target.value })
+                        }
+                        className={selectClass}
+                      >
+                        {currentSheet.columns.map((c) => (
+                          <option key={c.name} value={c.name}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className={labelClass}>Colunas da Matriz (Pivô)</label>
+                      <select
+                        value={selectedWidget.matrixColField || ''}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, {
+                            matrixColField: e.target.value || undefined,
+                          })
+                        }
+                        className={selectClass}
+                      >
+                        <option value="">(Nenhuma — apenas totais)</option>
+                        {currentSheet.columns.map((c) => (
+                          <option key={c.name} value={c.name}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <label className="flex items-center justify-between text-xs text-slate-300">
+                      <span>Formatação Condicional (Heatmap)</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedWidget.matrixShowHeatmap)}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, { matrixShowHeatmap: e.target.checked })
+                        }
+                        className="accent-indigo-500"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between text-xs text-slate-300">
+                      <span>Exibir Totais de Linha/Coluna</span>
+                      <input
+                        type="checkbox"
+                        checked={selectedWidget.matrixShowTotals !== false}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, { matrixShowTotals: e.target.checked })
+                        }
+                        className="accent-indigo-500"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {/* Table Columns */}
+                {selectedWidget.type === 'table' && currentSheet && (
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className={labelClass}>Colunas visíveis</label>
+                      <div className="max-h-36 space-y-1 overflow-auto rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+                        {currentSheet.columns.map((c) => {
+                          const cols = selectedWidget.tableColumns ?? currentSheet.columns.map((x) => x.name);
+                          const checked = cols.includes(c.name);
+                          return (
+                            <label key={c.name} className="flex items-center gap-2 text-xs">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {
+                                  const next = checked
+                                    ? cols.filter((x) => x !== c.name)
+                                    : [...cols, c.name];
+                                  onUpdateWidget(selectedWidget.id, { tableColumns: next });
+                                }}
+                                className="accent-indigo-500"
+                              />
+                              <span>{c.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div>
+                      <label className={labelClass}>Coluna com Barra de Dados</label>
+                      <select
+                        value={selectedWidget.tableDataBarColumn || ''}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, {
+                            tableDataBarColumn: e.target.value || undefined,
+                          })
+                        }
+                        className={selectClass}
+                      >
+                        <option value="">Nenhuma</option>
+                        {currentSheet.columns
+                          .filter((c) => c.type === 'number')
+                          .map((c) => (
+                            <option key={c.name} value={c.name}>
+                              {c.name}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                    <label className="flex items-center justify-between text-xs text-slate-300">
+                      <span>Exibir Rodapé de Totais</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedWidget.tableShowTotals)}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, { tableShowTotals: e.target.checked })
+                        }
+                        className="accent-indigo-500"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {/* Standard Chart Fields */}
+                {!['slicer', 'table'].includes(selectedWidget.type) && currentSheet && (
+                  <div className="space-y-2.5">
+                    {!['kpi', 'gauge', 'matrix'].includes(selectedWidget.type) && (
+                      <div>
+                        <label className={labelClass}>
+                          {selectedWidget.type === 'scatter' ? 'Eixo X (Numérico)' : 'Eixo / Categoria'}
+                        </label>
+                        <select
+                          value={selectedWidget.categoryField || ''}
+                          onChange={(e) =>
+                            onUpdateWidget(selectedWidget.id, { categoryField: e.target.value })
+                          }
+                          className={selectClass}
+                        >
+                          {currentSheet.columns.map((c) => (
+                            <option key={c.name} value={c.name}>
+                              {c.name} ({c.type})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {!(selectedWidget.type === 'kpi' && selectedWidget.useExcelFormula) && (
+                      <div>
+                        <label className={labelClass}>
+                          {selectedWidget.type === 'scatter' ? 'Eixo Y (Numérico)' : 'Valor / Métrica'}
+                        </label>
+                        <select
+                          value={selectedWidget.valueField || ''}
+                          onChange={(e) =>
+                            onUpdateWidget(selectedWidget.id, { valueField: e.target.value })
+                          }
+                          className={selectClass}
+                        >
+                          {currentSheet.columns.map((c) => (
+                            <option key={c.name} value={c.name}>
+                              {c.name} ({c.type})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    {selectedWidget.type === 'combo' && (
+                      <div>
+                        <label className={labelClass}>Série Secundária (Linha)</label>
+                        <select
+                          value={selectedWidget.secondaryValueField || ''}
+                          onChange={(e) =>
+                            onUpdateWidget(selectedWidget.id, {
+                              secondaryValueField: e.target.value || undefined,
+                            })
+                          }
+                          className={selectClass}
+                        >
+                          <option value="">Nenhuma</option>
+                          {currentSheet.columns.map((c) => (
+                            <option key={c.name} value={c.name}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className={labelClass}>Agregação</label>
+                        <select
+                          value={selectedWidget.aggregation}
+                          onChange={(e) =>
+                            onUpdateWidget(selectedWidget.id, {
+                              aggregation: e.target.value as AggregationType,
+                            })
+                          }
+                          className={selectClass}
+                        >
+                          <option value="sum">Soma</option>
+                          <option value="avg">Média</option>
+                          <option value="count">Contagem</option>
+                          <option value="countDistinct">Distintos</option>
+                          <option value="min">Mínimo</option>
+                          <option value="max">Máximo</option>
+                          <option value="median">Mediana</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className={labelClass}>Formato</label>
+                        <select
+                          value={selectedWidget.numberFormat}
+                          onChange={(e) =>
+                            onUpdateWidget(selectedWidget.id, {
+                              numberFormat: e.target.value as NumberFormatType,
+                            })
+                          }
+                          className={selectClass}
+                        >
+                          <option value="auto">Automático</option>
+                          <option value="currency-brl">Moeda (R$)</option>
+                          <option value="currency-usd">Dólar (US$)</option>
+                          <option value="percent">Percentual (%)</option>
+                          <option value="compact">Compacto (K/M)</option>
+                          <option value="integer">Inteiro</option>
+                          <option value="decimal2">2 Decimais</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    {(selectedWidget.type === 'kpi' || selectedWidget.type === 'gauge') && (
+                      <div>
+                        <label className={labelClass}>Meta / Alvo (Target)</label>
+                        <input
+                          type="number"
+                          value={selectedWidget.kpiTarget ?? ''}
+                          onChange={(e) =>
+                            onUpdateWidget(selectedWidget.id, {
+                              kpiTarget: e.target.value ? Number(e.target.value) : undefined,
+                            })
+                          }
+                          placeholder="Ex: 3500000"
+                          className={inputClass}
+                        />
+                      </div>
+                    )}
+
+                    {!['kpi', 'gauge', 'scatter', 'matrix'].includes(selectedWidget.type) && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className={labelClass}>Ordenação</label>
+                          <select
+                            value={selectedWidget.sortBy || 'none'}
+                            onChange={(e) =>
+                              onUpdateWidget(selectedWidget.id, {
+                                sortBy: e.target.value as DashboardWidget['sortBy'],
+                              })
+                            }
+                            className={selectClass}
+                          >
+                            <option value="none">Original</option>
+                            <option value="value-desc">Maior → Menor</option>
+                            <option value="value-asc">Menor → Maior</option>
+                            <option value="label-asc">A → Z / Cronológica</option>
+                          </select>
+                        </div>
+                        <div>
+                          <label className={labelClass}>Top N</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={selectedWidget.topN || ''}
+                            onChange={(e) =>
+                              onUpdateWidget(selectedWidget.id, {
+                                topN: e.target.value ? Number(e.target.value) : undefined,
+                              })
+                            }
+                            placeholder="Todos"
+                            className={inputClass}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+          </>
+        )}
+
+        {/* TAB 2: ANALYTICS & DATA SCIENCE */}
+        {activeTab === 'analytics' && selectedWidget && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/8 p-3">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                <Activity className="h-4 w-4" />
+                Regressão Automática & Tendência
+              </div>
+              <div className="space-y-2.5">
+                <div>
+                  <label className={labelClass}>Modelo de Regressão</label>
+                  <select
+                    value={selectedWidget.analytics.regressionType}
+                    onChange={(e) =>
+                      updateAnalytics({ regressionType: e.target.value as RegressionType })
+                    }
+                    className={selectClass}
+                  >
+                    <option value="none">Desativada</option>
+                    <option value="auto">★ Automática (Melhor R² Ajustado)</option>
+                    <option value="linear">Linear (OLS: y = ax + b)</option>
+                    <option value="polynomial2">Polinomial Grau 2 (Quadrática)</option>
+                    <option value="polynomial3">Polinomial Grau 3 (Cúbica)</option>
+                    <option value="exponential">Exponencial (y = a·e^bx)</option>
+                    <option value="logarithmic">Logarítmica (y = a·ln(x) + b)</option>
+                    <option value="power">Potência (y = a·x^b)</option>
+                  </select>
+                </div>
+
+                {selectedWidget.analytics.regressionType !== 'none' && (
+                  <div className="space-y-2 pt-1">
+                    <label className="flex items-center justify-between text-xs">
+                      <span>Mostrar Equação no Gráfico</span>
+                      <input
+                        type="checkbox"
+                        checked={selectedWidget.analytics.showEquation}
+                        onChange={(e) => updateAnalytics({ showEquation: e.target.checked })}
+                        className="accent-amber-500"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between text-xs">
+                      <span>Mostrar Coeficiente R²</span>
+                      <input
+                        type="checkbox"
+                        checked={selectedWidget.analytics.showR2}
+                        onChange={(e) => updateAnalytics({ showR2: e.target.checked })}
+                        className="accent-amber-500"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between text-xs">
+                      <span>Banda de Confiança (IC 95%)</span>
+                      <input
+                        type="checkbox"
+                        checked={selectedWidget.analytics.showConfidenceBand}
+                        onChange={(e) => updateAnalytics({ showConfidenceBand: e.target.checked })}
+                        className="accent-amber-500"
+                      />
+                    </label>
+
+                    <div>
+                      <label className={labelClass}>
+                        Previsão Futura (Forecast):{' '}
+                        <strong className="text-emerald-400">
+                          {selectedWidget.analytics.forecastPeriods} período(s)
+                        </strong>
+                      </label>
+                      <input
+                        type="range"
+                        min={0}
+                        max={12}
+                        value={selectedWidget.analytics.forecastPeriods}
+                        onChange={(e) =>
+                          updateAnalytics({ forecastPeriods: Number(e.target.value) })
+                        }
+                        className="w-full accent-emerald-500"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+              <div className="text-xs font-bold text-cyan-300">
+                Ferramentas Executivas & Estatísticas
+              </div>
+
+              <div>
+                <label className={labelClass}>
+                  Média Móvel:{' '}
+                  <strong>
+                    {selectedWidget.analytics.movingAveragePeriod === 0
+                      ? 'Off'
+                      : `${selectedWidget.analytics.movingAveragePeriod} períodos`}
+                  </strong>
+                </label>
+                <input
+                  type="range"
+                  min={0}
+                  max={12}
+                  value={selectedWidget.analytics.movingAveragePeriod}
+                  onChange={(e) =>
+                    updateAnalytics({ movingAveragePeriod: Number(e.target.value) })
+                  }
+                  className="w-full accent-cyan-400"
+                />
+              </div>
+
+              <label className="flex items-center justify-between text-xs">
+                <span>Linha de Média</span>
+                <input
+                  type="checkbox"
+                  checked={selectedWidget.analytics.showAverageLine}
+                  onChange={(e) => updateAnalytics({ showAverageLine: e.target.checked })}
+                  className="accent-indigo-500"
+                />
+              </label>
+
+              <label className="flex items-center justify-between text-xs">
+                <span>Linha de Mediana</span>
+                <input
+                  type="checkbox"
+                  checked={selectedWidget.analytics.showMedianLine}
+                  onChange={(e) => updateAnalytics({ showMedianLine: e.target.checked })}
+                  className="accent-indigo-500"
+                />
+              </label>
+
+              <label className="flex items-center justify-between text-xs">
+                <span>Banda de Desvio Padrão (±1σ)</span>
+                <input
+                  type="checkbox"
+                  checked={selectedWidget.analytics.showStdDevBand}
+                  onChange={(e) => updateAnalytics({ showStdDevBand: e.target.checked })}
+                  className="accent-indigo-500"
+                />
+              </label>
+
+              <label className="flex items-center justify-between text-xs">
+                <span>Detectar Outliers / Anomalias (IQR/Z)</span>
+                <input
+                  type="checkbox"
+                  checked={selectedWidget.analytics.highlightOutliers}
+                  onChange={(e) => updateAnalytics({ highlightOutliers: e.target.checked })}
+                  className="accent-rose-500"
+                />
+              </label>
+
+              <label className="flex items-center justify-between text-xs">
+                <span>Curva Pareto 80-20 (% Acumulado)</span>
+                <input
+                  type="checkbox"
+                  checked={selectedWidget.analytics.showParetoLine}
+                  onChange={(e) => updateAnalytics({ showParetoLine: e.target.checked })}
+                  className="accent-amber-500"
+                />
+              </label>
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <div>
+                  <label className={labelClass}>Linha de Meta (Valor)</label>
+                  <input
+                    type="number"
+                    value={selectedWidget.analytics.targetValue ?? ''}
+                    onChange={(e) =>
+                      updateAnalytics({
+                        targetValue: e.target.value ? Number(e.target.value) : undefined,
+                      })
+                    }
+                    placeholder="Opcional"
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Rótulo da Meta</label>
+                  <input
+                    value={selectedWidget.analytics.targetLabel || ''}
+                    onChange={(e) => updateAnalytics({ targetLabel: e.target.value })}
+                    placeholder="Meta"
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 3: WIDGET STYLE & POSITION */}
+        {activeTab === 'style' && selectedWidget && (
+          <div className="space-y-4">
+            <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+              <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-200">
+                <Layout className="h-3.5 w-3.5 text-indigo-400" />
+                Posicionamento & Tamanho (px)
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className={labelClass}>Posição X</label>
+                  <input
+                    type="number"
+                    value={selectedWidget.x}
+                    onChange={(e) => onUpdateWidget(selectedWidget.id, { x: Number(e.target.value) })}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Posição Y</label>
+                  <input
+                    type="number"
+                    value={selectedWidget.y}
+                    onChange={(e) => onUpdateWidget(selectedWidget.id, { y: Number(e.target.value) })}
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Largura (W)</label>
+                  <input
+                    type="number"
+                    value={selectedWidget.w}
+                    onChange={(e) =>
+                      onUpdateWidget(selectedWidget.id, { w: Math.max(160, Number(e.target.value)) })
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Altura (H)</label>
+                  <input
+                    type="number"
+                    value={selectedWidget.h}
+                    onChange={(e) =>
+                      onUpdateWidget(selectedWidget.id, { h: Math.max(64, Number(e.target.value)) })
+                    }
+                    className={inputClass}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+              <div className="text-xs font-bold text-slate-200">Aparência do Cartão</div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className={labelClass}>Cor de Destaque</label>
+                  <input
+                    type="color"
+                    value={selectedWidget.style.accentColor || theme.accentColor}
+                    onChange={(e) => updateStyle({ accentColor: e.target.value })}
+                    className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className={labelClass}>Cor de Fundo</label>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="color"
+                      value={selectedWidget.style.backgroundColor || '#111827'}
+                      onChange={(e) => updateStyle({ backgroundColor: e.target.value })}
+                      className="h-8 w-full cursor-pointer rounded border border-slate-700 bg-slate-900"
+                    />
+                    {selectedWidget.style.backgroundColor && (
+                      <button
+                        type="button"
+                        onClick={() => updateStyle({ backgroundColor: undefined })}
+                        className="rounded border border-slate-700 px-1.5 py-1 text-[10px] text-slate-400 hover:text-white"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className={labelClass}>
+                  Arredondamento: {selectedWidget.style.borderRadius}px
+                </label>
+                <input
+                  type="range"
+                  min={0}
+                  max={28}
+                  value={selectedWidget.style.borderRadius}
+                  onChange={(e) => updateStyle({ borderRadius: Number(e.target.value) })}
+                  className="w-full accent-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className={labelClass}>
+                  Opacidade (Glass): {Math.round(selectedWidget.style.opacity * 100)}%
+                </label>
+                <input
+                  type="range"
+                  min={0.35}
+                  max={1}
+                  step={0.05}
+                  value={selectedWidget.style.opacity}
+                  onChange={(e) => updateStyle({ opacity: Number(e.target.value) })}
+                  className="w-full accent-indigo-500"
+                />
+              </div>
+
+              <div>
+                <label className={labelClass}>Sombra</label>
+                <select
+                  value={selectedWidget.style.shadow}
+                  onChange={(e) =>
+                    updateStyle({ shadow: e.target.value as DashboardWidget['style']['shadow'] })
+                  }
+                  className={selectClass}
+                >
+                  <option value="none">Sem sombra</option>
+                  <option value="sm">Suave</option>
+                  <option value="md">Média (Moderno)</option>
+                  <option value="lg">Elevada</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5 pt-1 text-xs">
+                <label className="flex items-center justify-between">
+                  <span>Exibir Cabeçalho</span>
+                  <input
+                    type="checkbox"
+                    checked={selectedWidget.style.showHeader}
+                    onChange={(e) => updateStyle({ showHeader: e.target.checked })}
+                    className="accent-indigo-500"
+                  />
+                </label>
+                <label className="flex items-center justify-between">
+                  <span>Exibir Legenda</span>
+                  <input
+                    type="checkbox"
+                    checked={selectedWidget.style.showLegend}
+                    onChange={(e) => updateStyle({ showLegend: e.target.checked })}
+                    className="accent-indigo-500"
+                  />
+                </label>
+                <label className="flex items-center justify-between">
+                  <span>Rótulos de Dados</span>
+                  <input
+                    type="checkbox"
+                    checked={selectedWidget.style.showDataLabels}
+                    onChange={(e) => updateStyle({ showDataLabels: e.target.checked })}
+                    className="accent-indigo-500"
+                  />
+                </label>
+                <label className="flex items-center justify-between">
+                  <span>Linhas de Grade</span>
+                  <input
+                    type="checkbox"
+                    checked={selectedWidget.style.showGridLines}
+                    onChange={(e) => updateStyle({ showGridLines: e.target.checked })}
+                    className="accent-indigo-500"
+                  />
+                </label>
+                <label className="flex items-center justify-between">
+                  <span>Curva Suave (Smooth)</span>
+                  <input
+                    type="checkbox"
+                    checked={selectedWidget.style.smoothLine}
+                    onChange={(e) => updateStyle({ smoothLine: e.target.checked })}
+                    className="accent-indigo-500"
+                  />
+                </label>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* TAB 4: PAGE, THEME, BACKGROUND & NAVIGATION MENU */}
+        {activeTab === 'page' && (
+          <div className="space-y-4">
+            {/* Theme Gallery */}
+            <div className="space-y-2">
+              <div className="text-xs font-bold text-slate-200">Temas Profissionais</div>
+              <div className="grid grid-cols-2 gap-2">
+                {DASHBOARD_THEMES.map((t) => {
+                  const active = project.themeId === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      onClick={() =>
+                        onUpdateProject({ themeId: t.id, customBackground: undefined })
+                      }
+                      className={`rounded-xl border p-2 text-left transition ${
+                        active
+                          ? 'border-indigo-500 ring-2 ring-indigo-500/30'
+                          : 'border-slate-800 hover:border-slate-600'
+                      }`}
+                      style={{
+                        background:
+                          t.background.mode === 'gradient'
+                            ? `linear-gradient(135deg, ${t.background.gradientFrom}, ${t.background.gradientTo})`
+                            : t.background.color,
+                      }}
+                    >
+                      <div
+                        className="text-[11px] font-bold"
+                        style={{ color: t.textColor }}
+                      >
+                        {t.name}
+                      </div>
+                      <div className="mt-1.5 flex gap-1">
+                        {t.palette.slice(0, 5).map((c) => (
+                          <span
+                            key={c}
+                            className="h-2.5 w-2.5 rounded-full"
+                            style={{ backgroundColor: c }}
+                          />
+                        ))}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Navigation Menu Config */}
+            <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+              <div className="text-xs font-bold text-indigo-300">Menu Navegável de Páginas</div>
+              <div>
+                <label className={labelClass}>Tipo de Menu</label>
+                <select
+                  value={project.navigation.style}
+                  onChange={(e) =>
+                    onUpdateProject({
+                      navigation: {
+                        ...project.navigation,
+                        style: e.target.value as MenuStyle,
+                      },
+                    })
+                  }
+                  className={selectClass}
+                >
+                  <option value="sidebar">Sidebar Lateral Expandida</option>
+                  <option value="rail">Sidebar Compacta (Ícones Rail)</option>
+                  <option value="topbar">Barra Superior Horizontal</option>
+                  <option value="floating-pills">Abas Flutuantes (Pills)</option>
+                  <option value="hidden">Oculto (Tela Limpa)</option>
+                </select>
+              </div>
+
+              {project.navigation.style === 'floating-pills' && (
+                <div>
+                  <label className={labelClass}>Posição dos Pills</label>
+                  <select
+                    value={project.navigation.position}
+                    onChange={(e) =>
+                      onUpdateProject({
+                        navigation: {
+                          ...project.navigation,
+                          position: e.target.value as 'top' | 'bottom',
+                        },
+                      })
+                    }
+                    className={selectClass}
+                  >
+                    <option value="top">Topo</option>
+                    <option value="bottom">Rodapé</option>
+                  </select>
+                </div>
+              )}
+
+              <div>
+                <label className={labelClass}>Título da Marca / Empresa</label>
+                <input
+                  value={project.navigation.brandTitle}
+                  onChange={(e) =>
+                    onUpdateProject({
+                      navigation: { ...project.navigation, brandTitle: e.target.value },
+                    })
+                  }
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Subtítulo da Marca</label>
+                <input
+                  value={project.navigation.brandSubtitle}
+                  onChange={(e) =>
+                    onUpdateProject({
+                      navigation: { ...project.navigation, brandSubtitle: e.target.value },
+                    })
+                  }
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            {/* Custom Background */}
+            <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/60 p-3">
+              <div className="text-xs font-bold text-cyan-300">Plano de Fundo do Dash</div>
+              <div className="grid grid-cols-3 gap-1">
+                {(['solid', 'gradient', 'image'] as const).map((m) => (
+                  <button
+                    key={m}
+                    onClick={() => updateBackground({ mode: m })}
+                    className={`rounded-lg py-1.5 text-[11px] font-semibold capitalize transition ${
+                      bg.mode === m
+                        ? 'bg-indigo-600 text-white'
+                        : 'bg-slate-800 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {m === 'solid' ? 'Sólido' : m === 'gradient' ? 'Gradiente' : 'Imagem'}
+                  </button>
+                ))}
+              </div>
+
+              {bg.mode === 'solid' && (
+                <div>
+                  <label className={labelClass}>Cor de Fundo</label>
+                  <input
+                    type="color"
+                    value={bg.color}
+                    onChange={(e) => updateBackground({ color: e.target.value })}
+                    className="h-9 w-full cursor-pointer rounded border border-slate-700 bg-slate-900"
+                  />
+                </div>
+              )}
+
+              {bg.mode === 'gradient' && (
+                <>
+                  <div className="grid grid-cols-3 gap-2">
+                    <div>
+                      <label className={labelClass}>Cor 1</label>
+                      <input
+                        type="color"
+                        value={bg.gradientFrom}
+                        onChange={(e) => updateBackground({ gradientFrom: e.target.value })}
+                        className="h-8 w-full cursor-pointer rounded border border-slate-700"
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Meio</label>
+                      <input
+                        type="color"
+                        value={bg.gradientVia || bg.gradientFrom}
+                        onChange={(e) => updateBackground({ gradientVia: e.target.value })}
+                        className="h-8 w-full cursor-pointer rounded border border-slate-700"
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Cor 2</label>
+                      <input
+                        type="color"
+                        value={bg.gradientTo}
+                        onChange={(e) => updateBackground({ gradientTo: e.target.value })}
+                        className="h-8 w-full cursor-pointer rounded border border-slate-700"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className={labelClass}>Ângulo: {bg.gradientAngle}°</label>
+                    <input
+                      type="range"
+                      min={0}
+                      max={360}
+                      value={bg.gradientAngle}
+                      onChange={(e) => updateBackground({ gradientAngle: Number(e.target.value) })}
+                      className="w-full accent-indigo-500"
+                    />
+                  </div>
+                </>
+              )}
+
+              {bg.mode === 'image' && (
+                <div className="space-y-2">
+                  <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-slate-600 py-3 text-xs text-slate-300 hover:border-indigo-400">
+                    <Upload className="h-4 w-4" />
+                    Escolher imagem de fundo
+                    <input type="file" accept="image/*" onChange={handleImageUpload} className="hidden" />
+                  </label>
+                  <div>
+                    <label className={labelClass}>
+                      Opacidade da Imagem: {Math.round(bg.imageOpacity * 100)}%
+                    </label>
+                    <input
+                      type="range"
+                      min={0.05}
+                      max={1}
+                      step={0.05}
+                      value={bg.imageOpacity}
+                      onChange={(e) => updateBackground({ imageOpacity: Number(e.target.value) })}
+                      className="w-full accent-indigo-500"
+                    />
+                  </div>
+                  <div>
+                    <label className={labelClass}>Desfoque (Blur): {bg.imageBlur}px</label>
+                    <input
+                      type="range"
+                      min={0}
+                      max={16}
+                      value={bg.imageBlur}
+                      onChange={(e) => updateBackground({ imageBlur: Number(e.target.value) })}
+                      className="w-full accent-indigo-500"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className={labelClass}>Textura / Padrão Sutil</label>
+                <select
+                  value={bg.pattern}
+                  onChange={(e) =>
+                    updateBackground({ pattern: e.target.value as BackgroundConfig['pattern'] })
+                  }
+                  className={selectClass}
+                >
+                  <option value="none">Nenhum</option>
+                  <option value="dots">Grade de Pontos (Moderno)</option>
+                  <option value="grid">Linhas Técnicas</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+};

@@ -1,0 +1,175 @@
+import React, { useMemo } from 'react';
+import {
+  CrossFilter,
+  DashboardTheme,
+  DashboardWidget,
+  WorkbookSheet,
+} from '../../types/dashboard';
+import { buildMatrixPivot, formatValue } from '../../engine/dataProcessor';
+
+interface Props {
+  widget: DashboardWidget;
+  sheets: WorkbookSheet[];
+  theme: DashboardTheme;
+  crossFilter: CrossFilter | null;
+  onCrossFilter: (cf: CrossFilter | null) => void;
+}
+
+export const MatrixWidget: React.FC<Props> = ({
+  widget,
+  sheets,
+  theme,
+  crossFilter,
+  onCrossFilter,
+}) => {
+  const sheet = useMemo(
+    () => sheets.find((s) => s.name === widget.sheetName) ?? sheets.find((s) => s.integrated) ?? sheets[0],
+    [sheets, widget.sheetName],
+  );
+
+  const rowField = widget.matrixRowField || widget.categoryField || sheet?.columns[0]?.name || '';
+  const colField = widget.matrixColField;
+  const valField =
+    widget.valueField || sheet?.columns.find((c) => c.type === 'number')?.name || '';
+
+  const pivot = useMemo(() => {
+    if (!sheet || !rowField || !valField) return null;
+    return buildMatrixPivot(sheet.rows, rowField, colField, valField, widget.aggregation);
+  }, [sheet, rowField, colField, valField, widget.aggregation]);
+
+  if (!pivot || pivot.rowHeaders.length === 0) {
+    return (
+      <div className="flex h-full items-center justify-center text-xs opacity-60">
+        Configure Linhas, Colunas e Valor no painel lateral.
+      </div>
+    );
+  }
+
+  const accent = widget.style.accentColor || theme.accentColor;
+  const span = pivot.maxCell - pivot.minCell || 1;
+
+  return (
+    <div className="h-full w-full overflow-auto rounded-lg border" style={{ borderColor: theme.surfaceBorder }}>
+      <table className="w-full border-collapse text-xs">
+        <thead>
+          <tr
+            className="sticky top-0 z-10"
+            style={{
+              backgroundColor: theme.mode === 'dark' ? 'rgba(15, 23, 42, 0.96)' : '#f8fafc',
+              borderBottom: `1px solid ${theme.surfaceBorder}`,
+            }}
+          >
+            <th className="px-3 py-2 text-left font-semibold" style={{ color: theme.mutedTextColor }}>
+              {rowField} {colField ? `\\ ${colField}` : ''}
+            </th>
+            {pivot.colHeaders.map((ch) => (
+              <th
+                key={ch}
+                className="px-3 py-2 text-right font-semibold whitespace-nowrap"
+                style={{ color: theme.mutedTextColor }}
+              >
+                {ch}
+              </th>
+            ))}
+            {widget.matrixShowTotals !== false && (
+              <th
+                className="px-3 py-2 text-right font-bold whitespace-nowrap"
+                style={{ color: theme.textColor }}
+              >
+                Total
+              </th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {pivot.rowHeaders.map((rh) => {
+            const isSelected = crossFilter?.field === rowField && crossFilter.value === rh;
+            return (
+              <tr
+                key={rh}
+                onClick={() => {
+                  if (!sheet) return;
+                  if (isSelected) onCrossFilter(null);
+                  else
+                    onCrossFilter({
+                      sourceWidgetId: widget.id,
+                      sheetName: sheet.name,
+                      field: rowField,
+                      value: rh,
+                    });
+                }}
+                className="cursor-pointer transition-colors hover:bg-indigo-500/10"
+                style={{
+                  borderBottom: `1px solid ${theme.surfaceBorder}`,
+                  backgroundColor: isSelected ? `${accent}24` : undefined,
+                }}
+              >
+                <td className="px-3 py-2 font-semibold whitespace-nowrap" style={{ color: theme.textColor }}>
+                  {rh}
+                </td>
+                {pivot.colHeaders.map((ch) => {
+                  const val = pivot.cells[rh][ch] ?? 0;
+                  const intensity = widget.matrixShowHeatmap
+                    ? Math.max(0.05, Math.min(0.42, ((val - pivot.minCell) / span) * 0.42))
+                    : 0;
+                  return (
+                    <td
+                      key={ch}
+                      className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap"
+                      style={{
+                        color: theme.textColor,
+                        backgroundColor: widget.matrixShowHeatmap
+                          ? `rgba(99, 102, 241, ${intensity.toFixed(2)})`
+                          : undefined,
+                      }}
+                    >
+                      {formatValue(val, widget.numberFormat)}
+                    </td>
+                  );
+                })}
+                {widget.matrixShowTotals !== false && (
+                  <td
+                    className="px-3 py-2 text-right font-mono font-bold tabular-nums whitespace-nowrap"
+                    style={{ color: accent }}
+                  >
+                    {formatValue(pivot.rowTotals[rh], widget.numberFormat)}
+                  </td>
+                )}
+              </tr>
+            );
+          })}
+        </tbody>
+        {widget.matrixShowTotals !== false && (
+          <tfoot>
+            <tr
+              className="sticky bottom-0 font-bold"
+              style={{
+                backgroundColor: theme.mode === 'dark' ? 'rgba(15, 23, 42, 0.96)' : '#f1f5f9',
+                borderTop: `2px solid ${accent}55`,
+              }}
+            >
+              <td className="px-3 py-2" style={{ color: theme.textColor }}>
+                Total Geral
+              </td>
+              {pivot.colHeaders.map((ch) => (
+                <td
+                  key={ch}
+                  className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap"
+                  style={{ color: theme.textColor }}
+                >
+                  {formatValue(pivot.colTotals[ch], widget.numberFormat)}
+                </td>
+              ))}
+              <td
+                className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap"
+                style={{ color: accent }}
+              >
+                {formatValue(pivot.grandTotal, widget.numberFormat)}
+              </td>
+            </tr>
+          </tfoot>
+        )}
+      </table>
+    </div>
+  );
+};

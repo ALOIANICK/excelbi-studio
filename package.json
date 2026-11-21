@@ -1,0 +1,35 @@
+{
+  "name": "excelbi-studio",
+  "version": "1.0.0",
+  "description": "Add-in instalável para Microsoft Excel no estilo Power BI com motor de fórmulas Excel, regressões estatísticas, exportação sem bases e proteção por senha AES-256.",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 3000",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --port 3000",
+    "test": "vitest run",
+    "generate:icons": "node scripts/generate-icons.mjs",
+    "manifest:url": "node scripts/generate-manifest.mjs",
+    "install:excel": "powershell -ExecutionPolicy Bypass -File scripts/install-excel-addin.ps1",
+    "uninstall:excel": "powershell -ExecutionPolicy Bypass -File scripts/uninstall-excel-addin.ps1"
+  },
+  "dependencies": {
+    "echarts": "^5.6.0",
+    "lucide-react": "^0.475.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.0.9",
+    "@types/office-js": "^1.0.483",
+    "@types/react": "^19.0.10",
+    "@types/react-dom": "^19.0.4",
+    "@vitejs/plugin-react": "^4.3.4",
+    "tailwindcss": "^4.0.9",
+    "typescript": "^5.7.3",
+    "vite": "^6.2.0",
+    "vitest": "^3.0.7"
+  }
+}
