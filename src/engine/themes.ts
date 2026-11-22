@@ -41,31 +41,32 @@ export const DASHBOARD_THEMES: DashboardTheme[] = [
     mode: 'dark',
     background: {
       mode: 'gradient',
-      color: '#0c1524',
-      gradientFrom: '#0b1320',
-      gradientVia: '#111d30',
-      gradientTo: '#162235',
+      color: '#09101d',
+      gradientFrom: '#08101c',
+      gradientVia: '#0e192b',
+      gradientTo: '#132238',
       gradientAngle: 145,
-      imageOpacity: 0.2,
+      imageOpacity: 0.18,
       imageBlur: 0,
       pattern: 'dots',
     },
-    surfaceColor: 'rgba(20, 32, 51, 0.90)',
-    surfaceBorder: 'rgba(148, 163, 184, 0.16)',
+    surfaceColor: 'rgba(18, 30, 48, 0.92)',
+    surfaceBorder: 'rgba(148, 163, 184, 0.18)',
     textColor: '#f1f5f9',
     mutedTextColor: '#94a3b8',
     accentColor: '#009fe3',
-    menuBg: 'rgba(9, 17, 30, 0.96)',
-    menuBorder: 'rgba(148, 163, 184, 0.14)',
+    menuBg: 'rgba(7, 16, 30, 0.97)',
+    menuBorder: 'rgba(148, 163, 184, 0.15)',
+    // Paleta Saint-Gobain calibrada com neutros para fundo escuro executivo
     palette: [
-      '#009fe3', // Ciano SG
-      '#38b6ff', // Azul Claro Neutro
-      '#2bb6a8', // Turquesa SG
-      '#94a3b8', // Prata Neutro
-      '#ef5350', // Coral SG
-      '#f5a25d', // Âmbar Suave
-      '#607d9b', // Azul Aço Neutro
-      '#cbd5e1', // Cinza Claro
+      '#009fe3', // Azul Ciano Saint-Gobain
+      '#00b4a6', // Turquesa SG
+      '#94a3b8', // Cinza Prata Neutro
+      '#e5484d', // Vermelho Institucional SG
+      '#f59f45', // Laranja Suave SG
+      '#4e79a7', // Azul Aço Neutro
+      '#cbd5e1', // Cinza Claro Neutro
+      '#38bdf8', // Azul Celeste
     ],
   },
   {

@@ -56,6 +56,8 @@ interface Props {
   onQuickAddWidget?: (type: WidgetType, preset?: 'dateRange') => void;
   onOpenDataSources?: () => void;
   onLoadDemoTemplate?: () => void;
+  onSelectTheme?: (themeId: string) => void;
+  syncingExcel?: boolean;
 }
 
 const SHADOW_MAP: Record<string, string> = {
@@ -292,6 +294,8 @@ export const DashboardCanvas: React.FC<Props> = ({
   onQuickAddWidget,
   onOpenDataSources,
   onLoadDemoTemplate,
+  onSelectTheme,
+  syncingExcel,
 }) => {
   const stageRef = useRef<HTMLDivElement>(null);
   const [guides, setGuides] = useState<GuideLine[]>([]);
@@ -496,9 +500,61 @@ export const DashboardCanvas: React.FC<Props> = ({
                 Comece seu Dashboard
               </h2>
               <p className="mt-1.5 text-xs leading-relaxed" style={{ color: theme.mutedTextColor }}>
-                {sheets.filter((s) => s.integrated).length} aba(s) conectada(s) pronta(s) para uso.
-                Escolha um visual abaixo ou use <strong>+ Novo Visual</strong> no topo.
+                {syncingExcel
+                  ? 'Sincronizando automaticamente as abas do seu arquivo Excel...'
+                  : sheets.filter((s) => s.integrated).length > 0
+                    ? `${sheets.filter((s) => s.integrated).length} aba(s) deste arquivo conectada(s) automaticamente.`
+                    : 'Nenhuma aba com dados encontrada neste arquivo ainda. Preencha a planilha ou importe um .xlsx.'}
               </p>
+
+              {/* Badges com os nomes das abas reais carregadas deste arquivo */}
+              {sheets.filter((s) => s.integrated).length > 0 && (
+                <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+                  {sheets
+                    .filter((s) => s.integrated)
+                    .map((s) => (
+                      <span
+                        key={s.id}
+                        className="rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+                        style={{
+                          borderColor: `${theme.accentColor}55`,
+                          backgroundColor: `${theme.accentColor}18`,
+                          color: theme.accentColor,
+                        }}
+                      >
+                        {s.name} ({s.rows.length})
+                      </span>
+                    ))}
+                </div>
+              )}
+
+              {/* Seletor rápido Saint-Gobain Dark / Corporate */}
+              {onSelectTheme && (
+                <div className="mt-4 flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => onSelectTheme('saint-gobain-dark')}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
+                      theme.id === 'saint-gobain-dark'
+                        ? 'border-sky-400 bg-sky-500/20 text-sky-300'
+                        : 'border-slate-500/30 opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    Saint-Gobain Dark
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onSelectTheme('saint-gobain-light')}
+                    className={`rounded-full border px-3 py-1 text-[11px] font-semibold transition ${
+                      theme.id === 'saint-gobain-light'
+                        ? 'border-sky-600 bg-sky-600/15 text-sky-600'
+                        : 'border-slate-500/30 opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    Saint-Gobain Corporate (Claro)
+                  </button>
+                </div>
+              )}
 
               <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
                 {[

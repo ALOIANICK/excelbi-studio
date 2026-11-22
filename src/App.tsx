@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Minimize2 } from 'lucide-react';
 import {
   ActiveFilter,
   CrossFilter,
@@ -14,11 +15,14 @@ import { createInitialProject, createStarterProject } from './data/sampleWorkboo
 import { getThemeById } from './engine/themes';
 import {
   initOfficeReady,
+  isLikelyOfficeEnvironment,
   LoadedWorkbookState,
   loadProjectFromExcelWorkbook,
   openFullscreenDialog,
   readAllExcelSheets,
   saveProjectToExcelWorkbook,
+  sendMessageToExcelParent,
+  subscribeDialogParentMessages,
   toggleBaseSheetsVisibilityInExcel,
 } from './services/excelBridge';
 import {
@@ -37,17 +41,24 @@ import { ExportModal } from './components/ExportModal';
 import { LockScreen } from './components/LockScreen';
 
 export default function App() {
-  // Sempre abre com o Layout Padrão limpo (sem puxar layout/senha de arquivos antigos!)
-  const [project, setProject] = useState<DashboardProject>(() => createStarterProject());
+  // No Excel (Taskpane ou Dialog), começa SEM bases falsas — aguarda exclusivamente as abas reais do arquivo aberto!
+  const [project, setProject] = useState<DashboardProject>(() =>
+    createStarterProject(undefined, {
+      allowSampleFallback: !isLikelyOfficeEnvironment(),
+      themeId: 'saint-gobain-dark',
+    }),
+  );
   const [excelConnected, setExcelConnected] = useState(false);
+  const [dialogBridgeMode, setDialogBridgeMode] = useState(false);
+  const [syncingExcel, setSyncingExcel] = useState<boolean>(() => isLikelyOfficeEnvironment());
   const [editMode, setEditMode] = useState(true);
-  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [zenFullscreen, setZenFullscreen] = useState(false);
   const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null);
   const formulaInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [activeFilters, setActiveFilters] = useState<ActiveFilter[]>([]);
   const [crossFilter, setCrossFilter] = useState<CrossFilter | null>(null);
+  const syncResolverRef = useRef<((sheets: WorkbookSheet[]) => void) | null>(null);
 
-  // Modals (podem ser abertos diretamente pela aba da Ribbon do Excel via query string ?view=...)
   const initialView = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
     return params.get('view') || 'studio';
@@ -57,7 +68,7 @@ export default function App() {
   const [showExport, setShowExport] = useState(initialView === 'export');
   const [showSecurity, setShowSecurity] = useState(initialView === 'security');
 
-  // Senha 1 por arquivo (somente bloqueia se ESTE arquivo tiver proteção ativa)
+  // Senha 1 por arquivo (somente bloqueia se ESTE arquivo específico tiver proteção ativa)
   const [locked, setLocked] = useState<boolean>(false);
   const [sessionPassword, setSessionPassword] = useState<string>('');
   const [pendingEncrypted, setPendingEncrypted] = useState<{
@@ -66,97 +77,184 @@ export default function App() {
     liveSheets: WorkbookSheet[];
   } | null>(null);
 
-  // Monitora estado real de Tela Inteira do navegador / WebView2
+  // Aplica dados reais vindos do arquivo Excel aberto (seja direto no Taskpane ou via Dialog Bridge)
+  const applyExcelWorkbookPayload = useCallback(
+    (liveSheets: WorkbookSheet[], savedState: LoadedWorkbookState) => {
+      setSyncingExcel(false);
+
+      if (savedState.found && savedState.encrypted && savedState.envelope) {
+        const sec: SecurityConfig = savedState.security ?? {
+          enabled: true,
+          applyToWithBases: true,
+          applyToDashOnly: true,
+          lockTitle: 'Dashboard Protegido',
+          lockSubtitle: 'Digite a senha deste arquivo para desbloquear.',
+          hideBaseSheetsInExcel: true,
+        };
+        setPendingEncrypted({
+          envelope: savedState.envelope,
+          security: sec,
+          liveSheets,
+        });
+        setProject((prev) => ({ ...prev, sheets: [], security: sec }));
+        setLocked(true);
+        return;
+      }
+
+      if (savedState.found && savedState.project) {
+        const savedProj = savedState.project;
+        const mergedSheets = liveSheets.map((ls) => {
+          const prevMeta = savedProj.sheets?.find((s) => s.name === ls.name);
+          return prevMeta ? { ...ls, integrated: prevMeta.integrated } : ls;
+        });
+        setProject({
+          ...savedProj,
+          sheets: mergedSheets,
+        });
+        setLocked(Boolean(savedProj.security?.enabled && savedProj.security.passwordVerifier));
+        return;
+      }
+
+      // Arquivo Excel novo: abre layout padrão limpo (Saint-Gobain Dark), SEM senha e SOMENTE com as abas reais deste arquivo!
+      setProject(
+        createStarterProject(liveSheets, {
+          allowSampleFallback: false,
+          themeId: 'saint-gobain-dark',
+        }),
+      );
+      setLocked(false);
+    },
+    [],
+  );
+
+  // Monitora saída da Fullscreen API do navegador (sincroniza com zenFullscreen)
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      if (!document.fullscreenElement) {
+        setZenFullscreen(false);
+      }
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  // Botão Tela Inteira: funciona TANTO no Excel Desktop (Taskpane/Dialog) quanto no Navegador!
   const handleToggleFullscreen = useCallback(async () => {
-    try {
-      if (!document.fullscreenElement) {
-        await document.documentElement.requestFullscreen();
-      } else {
-        await document.exitFullscreen();
-      }
-    } catch {
-      // Fallback caso o container restrinja Fullscreen API
-      if (excelConnected) openFullscreenDialog();
+    // Se estamos no Taskpane lateral estreito do Excel, expande para janela 100×100 com ponte de dados
+    if (excelConnected && !dialogBridgeMode && window.innerWidth < 720) {
+      openFullscreenDialog();
+      return;
     }
-  }, [excelConnected]);
 
-  // Inicializa Office.js e lê APENAS o estado salvo DESTE arquivo Excel (se houver)
-  useEffect(() => {
-    let mounted = true;
-    initOfficeReady().then(async (isExcel) => {
-      if (!mounted) return;
-      setExcelConnected(isExcel);
-      if (!isExcel) return;
-
+    if (!zenFullscreen) {
+      setZenFullscreen(true);
+      setSelectedWidgetId(null);
       try {
-        const [liveSheets, savedState] = await Promise.all([
-          readAllExcelSheets().catch(() => [] as WorkbookSheet[]),
-          loadProjectFromExcelWorkbook().catch((): LoadedWorkbookState => ({ found: false })),
-        ]);
-        if (!mounted) return;
-
-        if (savedState.found && savedState.encrypted && savedState.envelope) {
-          // Este arquivo específico foi salvo com senha AES-256!
-          const sec: SecurityConfig = savedState.security ?? {
-            enabled: true,
-            applyToWithBases: true,
-            applyToDashOnly: true,
-            lockTitle: 'Dashboard Protegido',
-            lockSubtitle: 'Digite a senha deste arquivo para desbloquear.',
-            hideBaseSheetsInExcel: true,
-          };
-          setPendingEncrypted({
-            envelope: savedState.envelope,
-            security: sec,
-            liveSheets,
-          });
-          setProject((prev) => ({ ...prev, security: sec }));
-          setLocked(true);
-          return;
-        }
-
-        if (savedState.found && savedState.project) {
-          // Este arquivo específico já possui um Dashboard salvo — restaura com os dados atuais da planilha
-          const savedProj = savedState.project;
-          const mergedSheets =
-            liveSheets.length > 0
-              ? liveSheets.map((ls) => {
-                  const prevMeta = savedProj.sheets?.find((s) => s.name === ls.name);
-                  return prevMeta ? { ...ls, integrated: prevMeta.integrated } : ls;
-                })
-              : savedProj.sheets;
-
-          setProject({
-            ...savedProj,
-            sheets: mergedSheets,
-          });
-          if (savedProj.security?.enabled && savedProj.security.passwordVerifier) {
-            setLocked(true);
-          }
-          return;
-        }
-
-        // Arquivo Excel novo (sem dashboard salvo): abre layout padrão limpo conectado às abas reais dele!
-        if (liveSheets.some((s) => s.rows.length > 0)) {
-          setProject(createStarterProject(liveSheets));
-          setLocked(false);
+        if (!document.fullscreenElement && document.documentElement.requestFullscreen) {
+          await document.documentElement.requestFullscreen();
         }
       } catch {
-        // Mantém layout padrão limpo se a planilha ainda estiver vazia
+        // Dentro do WebView2 do Excel, requestFullscreen pode ser restrito — zenFullscreen já expande 100% da janela!
       }
+    } else {
+      setZenFullscreen(false);
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) {
+          await document.exitFullscreen();
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }, [excelConnected, dialogBridgeMode, zenFullscreen]);
+
+  // Inicializa Office.js — sincroniza automaticamente as abas do Excel aberto (Taskpane OU Dialog)
+  useEffect(() => {
+    let mounted = true;
+
+    initOfficeReady().then(async ({ isExcelDirect, isDialogBridge }) => {
+      if (!mounted) return;
+
+      if (isDialogBridge) {
+        setExcelConnected(true);
+        setDialogBridgeMode(true);
+        setSyncingExcel(true);
+
+        subscribeDialogParentMessages((msg) => {
+          if (!mounted) return;
+          if (msg.type === 'EXCEL_SYNC_DATA') {
+            applyExcelWorkbookPayload(msg.sheets, msg.savedState);
+          } else if (msg.type === 'EXCEL_SHEETS_ONLY') {
+            setSyncingExcel(false);
+            setProject((prev) => ({ ...prev, sheets: msg.sheets }));
+            if (syncResolverRef.current) {
+              syncResolverRef.current(msg.sheets);
+              syncResolverRef.current = null;
+            }
+          } else if (msg.type === 'EXCEL_ERROR') {
+            setSyncingExcel(false);
+          }
+        });
+
+        // Avisa o Excel pai que o Dialog está pronto para receber todas as abas reais do arquivo aberto
+        sendMessageToExcelParent({ type: 'DIALOG_READY' });
+        // Retry curto caso o pai ainda esteja anexando handlers
+        setTimeout(() => {
+          if (mounted) sendMessageToExcelParent({ type: 'DIALOG_READY' });
+        }, 500);
+        return;
+      }
+
+      if (isExcelDirect) {
+        setExcelConnected(true);
+        setSyncingExcel(true);
+        try {
+          const [liveSheets, savedState] = await Promise.all([
+            readAllExcelSheets().catch(() => [] as WorkbookSheet[]),
+            loadProjectFromExcelWorkbook().catch((): LoadedWorkbookState => ({ found: false })),
+          ]);
+          if (!mounted) return;
+          applyExcelWorkbookPayload(liveSheets, savedState);
+        } catch {
+          if (mounted) setSyncingExcel(false);
+        }
+        return;
+      }
+
+      // Fora do Excel (modo navegador standalone): libera dados de exemplo para testar rapidamente
+      setSyncingExcel(false);
+      setProject((prev) =>
+        prev.sheets.length === 0
+          ? createStarterProject(undefined, {
+              allowSampleFallback: true,
+              themeId: prev.themeId,
+            })
+          : prev,
+      );
     });
+
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [applyExcelWorkbookPayload]);
+
+  // Sincronização manual sob demanda (funciona tanto no Taskpane quanto no Dialog Bridge)
+  const handleSyncExcelSheets = useCallback(async (): Promise<WorkbookSheet[]> => {
+    if (dialogBridgeMode) {
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          syncResolverRef.current = null;
+          reject(new Error('Tempo limite ao sincronizar com o Excel.'));
+        }, 8000);
+        syncResolverRef.current = (sheets) => {
+          clearTimeout(timer);
+          resolve(sheets);
+        };
+        sendMessageToExcelParent({ type: 'REQUEST_SYNC' });
+      });
+    }
+    return readAllExcelSheets();
+  }, [dialogBridgeMode]);
 
   const theme = useMemo(() => getThemeById(project.themeId), [project.themeId]);
   const activePage = useMemo(
@@ -255,7 +353,11 @@ export default function App() {
 
       const sizeByType: Record<WidgetType, { w: number; h: number; title: string }> = {
         kpi: { w: 292, h: 136, title: valCol || 'Novo Card KPI' },
-        bar: { w: 560, h: 320, title: valCol && strCol ? `${valCol} por ${strCol}` : 'Gráfico de Colunas' },
+        bar: {
+          w: 560,
+          h: 320,
+          title: valCol && strCol ? `${valCol} por ${strCol}` : 'Gráfico de Colunas',
+        },
         horizontalBar: { w: 560, h: 320, title: 'Ranking Horizontal' },
         line: { w: 620, h: 320, title: 'Tendência em Linha' },
         area: { w: 620, h: 320, title: 'Evolução em Área' },
@@ -315,7 +417,7 @@ export default function App() {
         slicerGlobal: true,
         textContent:
           type === 'text'
-            ? `Relatório Executivo — ${valCol || 'Total'}: {=SOMA(${defaultSheet?.name || 'Vendas'}[${valCol || 'Receita'}])}`
+            ? `Relatório Executivo — ${valCol || 'Total'}: {=SOMA(${defaultSheet?.name || 'Base'}[${valCol || 'Valor'}])}`
             : undefined,
         textSize: 'xl',
         textAlign: 'left',
@@ -333,7 +435,12 @@ export default function App() {
   );
 
   const handleResetToStarter = useCallback(() => {
-    setProject((prev) => createStarterProject(prev.sheets));
+    setProject((prev) =>
+      createStarterProject(prev.sheets, {
+        allowSampleFallback: false,
+        themeId: prev.themeId,
+      }),
+    );
     setSelectedWidgetId(null);
     setActiveFilters([]);
     setCrossFilter(null);
@@ -464,7 +571,7 @@ export default function App() {
     }
   };
 
-  // Keyboard shortcuts in edit mode
+  // Keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -477,14 +584,26 @@ export default function App() {
       if (isInput) return;
 
       if (e.key === 'Escape') {
-        setSelectedWidgetId(null);
-      } else if ((e.key === 'Delete' || e.key === 'Backspace') && editMode && selectedWidgetId) {
+        if (zenFullscreen) {
+          setZenFullscreen(false);
+          if (document.fullscreenElement) {
+            document.exitFullscreen().catch(() => {});
+          }
+        } else {
+          setSelectedWidgetId(null);
+        }
+      } else if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        editMode &&
+        !zenFullscreen &&
+        selectedWidgetId
+      ) {
         handleDeleteWidget(selectedWidgetId);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editMode, selectedWidgetId, handleDeleteWidget]);
+  }, [editMode, zenFullscreen, selectedWidgetId, handleDeleteWidget]);
 
   if (locked) {
     return (
@@ -498,38 +617,55 @@ export default function App() {
 
   const isTopbarNav = project.navigation.style === 'topbar';
   const activeFilterCount = activeFilters.length + (crossFilter ? 1 : 0);
+  const showEditingChrome = editMode && !zenFullscreen;
 
   return (
-    <div className="flex h-full w-full flex-col overflow-hidden bg-slate-950">
-      <TopToolbar
-        projectName={project.name}
-        excelConnected={excelConnected}
-        integratedSheetsCount={integratedSheets.length}
-        editMode={editMode}
-        securityEnabled={project.security.enabled}
-        activeFilterCount={activeFilterCount}
-        isFullscreen={isFullscreen}
-        onChangeProjectName={(name) => updateProject({ name })}
-        onToggleEditMode={() => {
-          setEditMode((v) => !v);
-          setSelectedWidgetId(null);
-        }}
-        onToggleFullscreen={handleToggleFullscreen}
-        onResetToStarter={handleResetToStarter}
-        onAddWidget={handleAddWidget}
-        onOpenDataSources={() => setShowDataSources(true)}
-        onOpenSecurity={() => setShowSecurity(true)}
-        onOpenExport={() => setShowExport(true)}
-        onLockNow={() => setLocked(true)}
-        onClearAllFilters={() => {
-          setActiveFilters([]);
-          setCrossFilter(null);
-        }}
-        onExpandFullscreen={excelConnected ? openFullscreenDialog : undefined}
-      />
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-slate-950">
+      {/* Botão flutuante discreto para sair da Tela Cheia */}
+      {zenFullscreen && (
+        <button
+          onClick={handleToggleFullscreen}
+          className="fixed right-4 top-3 z-50 flex items-center gap-1.5 rounded-full border border-slate-600/80 bg-slate-900/90 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xl backdrop-blur-md transition hover:border-sky-400 hover:bg-slate-800"
+          title="Sair da Tela Cheia (Esc)"
+        >
+          <Minimize2 className="h-3.5 w-3.5 text-sky-400" />
+          <span>Sair Tela Cheia (Esc)</span>
+        </button>
+      )}
+
+      {!zenFullscreen && (
+        <TopToolbar
+          projectName={project.name}
+          excelConnected={excelConnected}
+          integratedSheetsCount={integratedSheets.length}
+          editMode={editMode}
+          securityEnabled={project.security.enabled}
+          activeFilterCount={activeFilterCount}
+          isFullscreen={zenFullscreen}
+          onChangeProjectName={(name) => updateProject({ name })}
+          onToggleEditMode={() => {
+            setEditMode((v) => !v);
+            setSelectedWidgetId(null);
+          }}
+          onToggleFullscreen={handleToggleFullscreen}
+          onResetToStarter={handleResetToStarter}
+          onAddWidget={handleAddWidget}
+          onOpenDataSources={() => setShowDataSources(true)}
+          onOpenSecurity={() => setShowSecurity(true)}
+          onOpenExport={() => setShowExport(true)}
+          onLockNow={() => setLocked(true)}
+          onClearAllFilters={() => {
+            setActiveFilters([]);
+            setCrossFilter(null);
+          }}
+          onExpandFullscreen={
+            excelConnected && !dialogBridgeMode ? () => openFullscreenDialog() : undefined
+          }
+        />
+      )}
 
       {/* Barra de Fórmulas estilo Power BI / Excel (largura total no topo) */}
-      {editMode && (
+      {showEditingChrome && (
         <FormulaBar
           selectedWidget={selectedWidget}
           integratedSheets={integratedSheets}
@@ -550,7 +686,7 @@ export default function App() {
             activePageId={activePage.id}
             navigation={project.navigation}
             theme={theme}
-            editMode={editMode}
+            editMode={showEditingChrome}
             onSelectPage={(pageId) => {
               updateProject({ activePageId: pageId });
               setSelectedWidgetId(null);
@@ -565,7 +701,7 @@ export default function App() {
             sheets={project.sheets}
             theme={theme}
             background={background}
-            editMode={editMode}
+            editMode={showEditingChrome}
             selectedWidgetId={selectedWidgetId}
             activeFilters={activeFilters}
             crossFilter={crossFilter}
@@ -579,10 +715,14 @@ export default function App() {
             onQuickAddWidget={handleAddWidget}
             onOpenDataSources={() => setShowDataSources(true)}
             onLoadDemoTemplate={!excelConnected ? handleLoadDemoTemplate : undefined}
+            onSelectTheme={(themeId) =>
+              updateProject({ themeId, customBackground: undefined })
+            }
+            syncingExcel={syncingExcel}
           />
         </div>
 
-        {editMode && (
+        {showEditingChrome && (
           <PropertiesPanel
             project={project}
             selectedWidget={selectedWidget}
@@ -598,6 +738,7 @@ export default function App() {
         <DataSourcesModal
           sheets={project.sheets}
           excelConnected={excelConnected}
+          onSyncExcel={excelConnected ? handleSyncExcelSheets : undefined}
           onUpdateSheets={handleUpdateSheets}
           onClose={() => setShowDataSources(false)}
         />

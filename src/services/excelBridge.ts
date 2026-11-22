@@ -1,4 +1,4 @@
-import { DashboardProject, WorkbookSheet } from '../types/dashboard';
+import { DashboardProject, SecurityConfig, WorkbookSheet } from '../types/dashboard';
 import { inferSheetColumns } from '../engine/dataProcessor';
 import { EncryptedEnvelope } from './cryptoService';
 
@@ -10,6 +10,32 @@ declare global {
     Office?: typeof Office;
     Excel?: typeof Excel;
   }
+}
+
+export interface LoadedWorkbookState {
+  found: boolean;
+  encrypted?: boolean;
+  envelope?: EncryptedEnvelope;
+  security?: SecurityConfig;
+  project?: DashboardProject;
+}
+
+export type DialogBridgeMessage =
+  | { type: 'DIALOG_READY' }
+  | { type: 'REQUEST_SYNC' }
+  | { type: 'SAVE_WORKBOOK'; project: DashboardProject; encrypted?: EncryptedEnvelope }
+  | { type: 'TOGGLE_SHEETS'; sheetNames: string[]; hidden: boolean };
+
+export type ParentToDialogMessage =
+  | { type: 'EXCEL_SYNC_DATA'; sheets: WorkbookSheet[]; savedState: LoadedWorkbookState }
+  | { type: 'EXCEL_SHEETS_ONLY'; sheets: WorkbookSheet[] }
+  | { type: 'EXCEL_ERROR'; message: string }
+  | { type: 'SAVE_RESULT'; ok: boolean; message?: string };
+
+export function isDialogBridgeMode(): boolean {
+  if (typeof window === 'undefined') return false;
+  const params = new URLSearchParams(window.location.search);
+  return params.get('bridge') === 'dialog';
 }
 
 export function isExcelHost(): boolean {
@@ -27,25 +53,64 @@ export function isExcelHost(): boolean {
   }
 }
 
-export async function initOfficeReady(): Promise<boolean> {
-  if (typeof window === 'undefined' || !window.Office) return false;
+export function isLikelyOfficeEnvironment(): boolean {
+  if (typeof window === 'undefined') return false;
+  if (isDialogBridgeMode()) return true;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('view') || params.get('fullscreen') || params.get('_host_Info')) return true;
+  try {
+    if (window.Office?.context?.host === window.Office?.HostType?.Excel) return true;
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+export async function initOfficeReady(): Promise<{
+  isExcelDirect: boolean;
+  isDialogBridge: boolean;
+}> {
+  if (typeof window === 'undefined') {
+    return { isExcelDirect: false, isDialogBridge: false };
+  }
+
+  const dialogMode = isDialogBridgeMode();
+
+  // Aguarda office.js carregar (script defer pode levar alguns ms em rede corporativa)
+  const waitStart = Date.now();
+  while (!window.Office && Date.now() - waitStart < 4500) {
+    await new Promise((r) => setTimeout(r, 80));
+  }
+
+  if (!window.Office) {
+    return { isExcelDirect: false, isDialogBridge: dialogMode };
+  }
+
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(false), 1800);
+    const timer = setTimeout(
+      () => resolve({ isExcelDirect: isExcelHost(), isDialogBridge: dialogMode }),
+      5000,
+    );
     try {
       window.Office!.onReady((info) => {
         clearTimeout(timer);
-        resolve(info.host === window.Office!.HostType.Excel);
+        const direct =
+          info.host === window.Office!.HostType.Excel &&
+          Boolean(window.Excel && typeof window.Excel.run === 'function');
+        resolve({ isExcelDirect: direct, isDialogBridge: dialogMode });
       });
     } catch {
       clearTimeout(timer);
-      resolve(false);
+      resolve({ isExcelDirect: isExcelHost(), isDialogBridge: dialogMode });
     }
   });
 }
 
 export async function readAllExcelSheets(): Promise<WorkbookSheet[]> {
   if (!isExcelHost()) {
-    throw new Error('Microsoft Excel não detectado. Use a importação de arquivo .xlsx ou os dados de exemplo.');
+    throw new Error(
+      'Microsoft Excel não detectado neste contexto. Use a importação de arquivo .xlsx ou abra pelo menu do Excel.',
+    );
   }
 
   return window.Excel!.run(async (context) => {
@@ -115,12 +180,21 @@ export async function saveProjectToExcelWorkbook(
   project: DashboardProject,
   encryptedState?: EncryptedEnvelope,
 ): Promise<void> {
-  if (!isExcelHost()) return;
+  if (!isExcelHost()) {
+    if (isDialogBridgeMode()) {
+      sendMessageToExcelParent({ type: 'SAVE_WORKBOOK', project, encrypted: encryptedState });
+      return;
+    }
+    return;
+  }
 
   const serialized = JSON.stringify(
     encryptedState
       ? { encrypted: true, envelope: encryptedState, security: project.security }
-      : { encrypted: false, project: { ...project, sheets: project.sheets.map((s) => ({ ...s, rows: [] })) } },
+      : {
+          encrypted: false,
+          project: { ...project, sheets: project.sheets.map((s) => ({ ...s, rows: [] })) },
+        },
   );
 
   await window.Excel!.run(async (context) => {
@@ -144,7 +218,6 @@ export async function saveProjectToExcelWorkbook(
       stateSheet.getRangeByIndexes(0, 0, chunks.length, 1).values = chunks;
     }
 
-    // Se o usuário ativou ocultar abas da base com senha no Excel
     if (project.security.enabled && project.security.hideBaseSheetsInExcel) {
       sheets.load('items/name');
       await context.sync();
@@ -165,7 +238,12 @@ export async function toggleBaseSheetsVisibilityInExcel(
   sheetNames: string[],
   hidden: boolean,
 ): Promise<void> {
-  if (!isExcelHost()) return;
+  if (!isExcelHost()) {
+    if (isDialogBridgeMode()) {
+      sendMessageToExcelParent({ type: 'TOGGLE_SHEETS', sheetNames, hidden });
+    }
+    return;
+  }
 
   await window.Excel!.run(async (context) => {
     const sheets = context.workbook.worksheets;
@@ -181,14 +259,6 @@ export async function toggleBaseSheetsVisibilityInExcel(
     }
     await context.sync();
   });
-}
-
-export interface LoadedWorkbookState {
-  found: boolean;
-  encrypted?: boolean;
-  envelope?: EncryptedEnvelope;
-  security?: DashboardProject['security'];
-  project?: DashboardProject;
 }
 
 export async function loadProjectFromExcelWorkbook(): Promise<LoadedWorkbookState> {
@@ -219,7 +289,7 @@ export async function loadProjectFromExcelWorkbook(): Promise<LoadedWorkbookStat
       const parsed = JSON.parse(joined) as {
         encrypted?: boolean;
         envelope?: EncryptedEnvelope;
-        security?: DashboardProject['security'];
+        security?: SecurityConfig;
         project?: DashboardProject;
       };
       if (parsed.encrypted && parsed.envelope) {
@@ -245,12 +315,122 @@ export async function loadProjectFromExcelWorkbook(): Promise<LoadedWorkbookStat
   });
 }
 
-export function openFullscreenDialog(): void {
-  if (!window.Office?.context?.ui?.displayDialogAsync) return;
-  const url = new URL('index.html?view=studio&fullscreen=1', window.location.href).toString();
-  window.Office.context.ui.displayDialogAsync(url, {
-    height: 100,
-    width: 100,
-    displayInIframe: false,
-  });
+/**
+ * Envia mensagem do Dialog filho para o Excel pai (Taskpane ou Commands).
+ */
+export function sendMessageToExcelParent(msg: DialogBridgeMessage): void {
+  try {
+    window.Office?.context?.ui?.messageParent(JSON.stringify(msg));
+  } catch {
+    // ignore outside dialog
+  }
+}
+
+/**
+ * Registra listener dentro do Dialog filho para receber abas/estado do Excel pai.
+ */
+export function subscribeDialogParentMessages(
+  onMessage: (msg: ParentToDialogMessage) => void,
+): void {
+  try {
+    window.Office?.context?.ui?.addHandlerAsync(
+      window.Office.EventType.DialogParentMessageReceived,
+      (arg: { message: string }) => {
+        try {
+          const parsed = JSON.parse(arg.message) as ParentToDialogMessage;
+          onMessage(parsed);
+        } catch {
+          // ignore malformed messages
+        }
+      },
+    );
+  } catch {
+    // ignore if DialogApi 1.2 unavailable
+  }
+}
+
+/**
+ * Abre o Studio em janela expandida do Excel (100% × 100%) com ponte bidirecional de dados reais da planilha!
+ */
+export function openFullscreenDialog(onCompleted?: () => void): void {
+  if (!window.Office?.context?.ui?.displayDialogAsync) {
+    onCompleted?.();
+    return;
+  }
+
+  const url = new URL(
+    'index.html?view=studio&fullscreen=1&bridge=dialog',
+    window.location.href,
+  ).toString();
+
+  window.Office.context.ui.displayDialogAsync(
+    url,
+    {
+      height: 100,
+      width: 100,
+      displayInIframe: false,
+    },
+    (asyncResult) => {
+      if (asyncResult.status !== window.Office!.AsyncResultStatus.Succeeded) {
+        onCompleted?.();
+        return;
+      }
+
+      const dialog = asyncResult.value;
+
+      const sendToChild = (payload: ParentToDialogMessage) => {
+        try {
+          dialog.messageChild(JSON.stringify(payload));
+        } catch {
+          // ignore if dialog closed
+        }
+      };
+
+      const pushFullExcelSync = async () => {
+        try {
+          const [sheets, savedState] = await Promise.all([
+            readAllExcelSheets(),
+            loadProjectFromExcelWorkbook().catch((): LoadedWorkbookState => ({ found: false })),
+          ]);
+          sendToChild({ type: 'EXCEL_SYNC_DATA', sheets, savedState });
+        } catch (err) {
+          sendToChild({
+            type: 'EXCEL_ERROR',
+            message: err instanceof Error ? err.message : 'Erro ao ler abas do Excel.',
+          });
+        }
+      };
+
+      dialog.addEventHandler(
+        window.Office!.EventType.DialogMessageReceived,
+        async (arg: { message: string } | { error: number }) => {
+          if (!('message' in arg)) return;
+          try {
+            const msg = JSON.parse(arg.message) as DialogBridgeMessage;
+            if (msg.type === 'DIALOG_READY') {
+              await pushFullExcelSync();
+            } else if (msg.type === 'REQUEST_SYNC') {
+              const sheets = await readAllExcelSheets();
+              sendToChild({ type: 'EXCEL_SHEETS_ONLY', sheets });
+            } else if (msg.type === 'SAVE_WORKBOOK') {
+              await saveProjectToExcelWorkbook(msg.project, msg.encrypted);
+              sendToChild({ type: 'SAVE_RESULT', ok: true });
+            } else if (msg.type === 'TOGGLE_SHEETS') {
+              await toggleBaseSheetsVisibilityInExcel(msg.sheetNames, msg.hidden);
+            }
+          } catch (err) {
+            sendToChild({
+              type: 'SAVE_RESULT',
+              ok: false,
+              message: err instanceof Error ? err.message : 'Erro na comunicação com o Excel.',
+            });
+          }
+        },
+      );
+
+      dialog.addEventHandler(window.Office!.EventType.DialogEventReceived, () => {
+        onCompleted?.();
+      });
+    },
+  );
 }

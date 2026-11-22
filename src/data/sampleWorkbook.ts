@@ -119,14 +119,22 @@ function generateSampleSheets(): WorkbookSheet[] {
   ];
 }
 
-export function createStarterProject(customSheets?: WorkbookSheet[]): DashboardProject {
-  const sheets = customSheets && customSheets.length > 0 ? customSheets : generateSampleSheets();
+export function createStarterProject(
+  customSheets?: WorkbookSheet[],
+  options?: { allowSampleFallback?: boolean; themeId?: string },
+): DashboardProject {
+  const sheets =
+    customSheets !== undefined
+      ? customSheets
+      : options?.allowSampleFallback
+        ? generateSampleSheets()
+        : [];
 
   return {
     id: `proj-excelbi-${Date.now()}`,
     name: 'Novo Dashboard',
     updatedAt: new Date().toISOString(),
-    themeId: 'saint-gobain-light',
+    themeId: options?.themeId ?? 'saint-gobain-dark',
     navigation: {
       style: 'sidebar',
       position: 'left',

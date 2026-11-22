@@ -1,4 +1,5 @@
 /* global Office */
+import { openFullscreenDialog } from '../services/excelBridge';
 
 Office.onReady(() => {
   // Commands runtime ready
@@ -6,14 +7,10 @@ Office.onReady(() => {
 
 function openFullscreenStudio(event: Office.AddinCommands.Event) {
   try {
-    const url = new URL('index.html?view=studio&fullscreen=1', window.location.href).toString();
-    Office.context.ui.displayDialogAsync(
-      url,
-      { height: 100, width: 100, displayInIframe: false },
-      () => {
-        event.completed();
-      },
-    );
+    // Mantém o handler vivo enquanto o Dialog estiver aberto para servir as abas reais do Excel via ponte bidirecional!
+    openFullscreenDialog(() => {
+      event.completed();
+    });
   } catch {
     event.completed();
   }

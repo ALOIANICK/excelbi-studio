@@ -14,6 +14,7 @@ import { readAllExcelSheets } from '../services/excelBridge';
 interface Props {
   sheets: WorkbookSheet[];
   excelConnected: boolean;
+  onSyncExcel?: () => Promise<WorkbookSheet[]>;
   onUpdateSheets: (sheets: WorkbookSheet[]) => void;
   onClose: () => void;
 }
@@ -21,6 +22,7 @@ interface Props {
 export const DataSourcesModal: React.FC<Props> = ({
   sheets,
   excelConnected,
+  onSyncExcel,
   onUpdateSheets,
   onClose,
 }) => {
@@ -40,7 +42,7 @@ export const DataSourcesModal: React.FC<Props> = ({
     setLoading(true);
     setStatusMsg('');
     try {
-      const liveSheets = await readAllExcelSheets();
+      const liveSheets = onSyncExcel ? await onSyncExcel() : await readAllExcelSheets();
       onUpdateSheets(liveSheets);
       if (liveSheets[0]) setPreviewId(liveSheets[0].id);
       setStatusMsg(`✅ ${liveSheets.length} aba(s) sincronizada(s) direto do Microsoft Excel!`);
