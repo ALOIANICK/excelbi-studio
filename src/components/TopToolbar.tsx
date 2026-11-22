@@ -7,12 +7,15 @@ import {
   Database,
   Download,
   Eye,
+  FilePlus2,
   Filter,
   Gauge,
   Grid,
   LineChart,
   Lock,
   Maximize2,
+  Minimize2,
+  Monitor,
   Pencil,
   PieChart,
   Plus,
@@ -32,8 +35,11 @@ interface Props {
   editMode: boolean;
   securityEnabled: boolean;
   activeFilterCount: number;
+  isFullscreen: boolean;
   onChangeProjectName: (name: string) => void;
   onToggleEditMode: () => void;
+  onToggleFullscreen: () => void;
+  onResetToStarter: () => void;
   onAddWidget: (type: WidgetType, preset?: 'dateRange') => void;
   onOpenDataSources: () => void;
   onOpenSecurity: () => void;
@@ -77,8 +83,11 @@ export const TopToolbar: React.FC<Props> = ({
   editMode,
   securityEnabled,
   activeFilterCount,
+  isFullscreen,
   onChangeProjectName,
   onToggleEditMode,
+  onToggleFullscreen,
+  onResetToStarter,
   onAddWidget,
   onOpenDataSources,
   onOpenSecurity,
@@ -241,15 +250,42 @@ export const TopToolbar: React.FC<Props> = ({
           <span className="hidden xl:inline">{editMode ? 'Apresentar' : 'Editar'}</span>
         </button>
 
+        <button
+          onClick={onResetToStarter}
+          className="rounded-lg border border-slate-700/80 bg-slate-900 p-1.5 text-slate-300 transition hover:border-indigo-500/60 hover:text-white"
+          title="Limpar para Layout Padrão (Novo Dashboard)"
+        >
+          <FilePlus2 className="h-3.5 w-3.5" />
+        </button>
+
         {excelConnected && onExpandFullscreen && (
           <button
             onClick={onExpandFullscreen}
-            className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:border-indigo-400 hover:text-white"
-            title="Expandir em Tela Cheia (Modo Power BI)"
+            className="rounded-lg border border-slate-700 bg-slate-900 p-1.5 text-slate-300 hover:border-cyan-400 hover:text-cyan-200"
+            title="Abrir em Janela Expandida do Excel"
           >
-            <Maximize2 className="h-3.5 w-3.5" />
+            <Monitor className="h-3.5 w-3.5" />
           </button>
         )}
+
+        <button
+          onClick={onToggleFullscreen}
+          className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition ${
+            isFullscreen
+              ? 'border-indigo-500 bg-indigo-600 text-white'
+              : 'border-slate-700 bg-slate-900 text-slate-200 hover:border-indigo-400 hover:text-white'
+          }`}
+          title={isFullscreen ? 'Sair da Tela Inteira (Esc)' : 'Tela Inteira (100% do monitor)'}
+        >
+          {isFullscreen ? (
+            <Minimize2 className="h-3.5 w-3.5" />
+          ) : (
+            <Maximize2 className="h-3.5 w-3.5" />
+          )}
+          <span className="hidden 2xl:inline">
+            {isFullscreen ? 'Sair Tela Inteira' : 'Tela Inteira'}
+          </span>
+        </button>
       </div>
     </header>
   );

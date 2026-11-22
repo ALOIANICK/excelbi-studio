@@ -2,6 +2,73 @@ import { DashboardTheme } from '../types/dashboard';
 
 export const DASHBOARD_THEMES: DashboardTheme[] = [
   {
+    id: 'saint-gobain-light',
+    name: 'Saint-Gobain Corporate',
+    mode: 'light',
+    background: {
+      mode: 'gradient',
+      color: '#f4f6f9',
+      gradientFrom: '#f8fafc',
+      gradientVia: '#f1f5f9',
+      gradientTo: '#e8eef5',
+      gradientAngle: 155,
+      imageOpacity: 0.15,
+      imageBlur: 0,
+      pattern: 'none',
+    },
+    surfaceColor: 'rgba(255, 255, 255, 0.97)',
+    surfaceBorder: 'rgba(15, 42, 74, 0.10)',
+    textColor: '#0f2942',
+    mutedTextColor: '#52657a',
+    accentColor: '#005a9c',
+    menuBg: '#0b2545',
+    menuBorder: 'rgba(255, 255, 255, 0.12)',
+    // Paleta Saint-Gobain harmonizada com neutros executivos
+    palette: [
+      '#005a9c', // Azul Saint-Gobain
+      '#009fe3', // Ciano Ponte SG
+      '#00a99d', // Turquesa Equilibrado
+      '#475569', // Ardósia Neutro
+      '#e03c31', // Vermelho Institucional (acento)
+      '#f28c28', // Laranja Suave
+      '#64748b', // Cinza Corporativo
+      '#1e3a5f', // Azul Marinho Profundo
+    ],
+  },
+  {
+    id: 'saint-gobain-dark',
+    name: 'Saint-Gobain Dark',
+    mode: 'dark',
+    background: {
+      mode: 'gradient',
+      color: '#0c1524',
+      gradientFrom: '#0b1320',
+      gradientVia: '#111d30',
+      gradientTo: '#162235',
+      gradientAngle: 145,
+      imageOpacity: 0.2,
+      imageBlur: 0,
+      pattern: 'dots',
+    },
+    surfaceColor: 'rgba(20, 32, 51, 0.90)',
+    surfaceBorder: 'rgba(148, 163, 184, 0.16)',
+    textColor: '#f1f5f9',
+    mutedTextColor: '#94a3b8',
+    accentColor: '#009fe3',
+    menuBg: 'rgba(9, 17, 30, 0.96)',
+    menuBorder: 'rgba(148, 163, 184, 0.14)',
+    palette: [
+      '#009fe3', // Ciano SG
+      '#38b6ff', // Azul Claro Neutro
+      '#2bb6a8', // Turquesa SG
+      '#94a3b8', // Prata Neutro
+      '#ef5350', // Coral SG
+      '#f5a25d', // Âmbar Suave
+      '#607d9b', // Azul Aço Neutro
+      '#cbd5e1', // Cinza Claro
+    ],
+  },
+  {
     id: 'obsidian-pro',
     name: 'Obsidian Executive',
     mode: 'dark',

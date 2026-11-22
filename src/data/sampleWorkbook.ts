@@ -119,6 +119,44 @@ function generateSampleSheets(): WorkbookSheet[] {
   ];
 }
 
+export function createStarterProject(customSheets?: WorkbookSheet[]): DashboardProject {
+  const sheets = customSheets && customSheets.length > 0 ? customSheets : generateSampleSheets();
+
+  return {
+    id: `proj-excelbi-${Date.now()}`,
+    name: 'Novo Dashboard',
+    updatedAt: new Date().toISOString(),
+    themeId: 'saint-gobain-light',
+    navigation: {
+      style: 'sidebar',
+      position: 'left',
+      width: 224,
+      showLogo: true,
+      brandTitle: 'ExcelBI Studio',
+      brandSubtitle: 'Painel Executivo',
+    },
+    security: {
+      enabled: false,
+      applyToWithBases: true,
+      applyToDashOnly: true,
+      lockTitle: 'Acesso Restrito — Diretoria',
+      lockSubtitle: 'Digite a senha deste arquivo para desbloquear o dashboard.',
+      hint: '',
+      hideBaseSheetsInExcel: true,
+    },
+    activePageId: 'page-1',
+    sheets,
+    pages: [
+      {
+        id: 'page-1',
+        name: 'Visão Geral',
+        icon: 'LayoutDashboard',
+        widgets: [],
+      },
+    ],
+  };
+}
+
 export function createInitialProject(): DashboardProject {
   const sheets = generateSampleSheets();
 

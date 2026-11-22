@@ -183,12 +183,74 @@ export async function toggleBaseSheetsVisibilityInExcel(
   });
 }
 
+export interface LoadedWorkbookState {
+  found: boolean;
+  encrypted?: boolean;
+  envelope?: EncryptedEnvelope;
+  security?: DashboardProject['security'];
+  project?: DashboardProject;
+}
+
+export async function loadProjectFromExcelWorkbook(): Promise<LoadedWorkbookState> {
+  if (!isExcelHost()) return { found: false };
+
+  return window.Excel!.run(async (context) => {
+    const sheets = context.workbook.worksheets;
+    const stateSheet = sheets.getItemOrNullObject(STATE_SHEET_NAME);
+    stateSheet.load('isNullObject');
+    await context.sync();
+
+    if (stateSheet.isNullObject) {
+      return { found: false };
+    }
+
+    const used = stateSheet.getUsedRangeOrNullObject(true);
+    used.load('values,isNullObject');
+    await context.sync();
+
+    if (used.isNullObject || !used.values || used.values.length === 0) {
+      return { found: false };
+    }
+
+    const joined = used.values.map((row) => String(row[0] ?? '')).join('');
+    if (!joined.trim()) return { found: false };
+
+    try {
+      const parsed = JSON.parse(joined) as {
+        encrypted?: boolean;
+        envelope?: EncryptedEnvelope;
+        security?: DashboardProject['security'];
+        project?: DashboardProject;
+      };
+      if (parsed.encrypted && parsed.envelope) {
+        return {
+          found: true,
+          encrypted: true,
+          envelope: parsed.envelope,
+          security: parsed.security,
+        };
+      }
+      if (parsed.project) {
+        return {
+          found: true,
+          encrypted: false,
+          project: parsed.project,
+        };
+      }
+    } catch {
+      return { found: false };
+    }
+
+    return { found: false };
+  });
+}
+
 export function openFullscreenDialog(): void {
   if (!window.Office?.context?.ui?.displayDialogAsync) return;
   const url = new URL('index.html?view=studio&fullscreen=1', window.location.href).toString();
   window.Office.context.ui.displayDialogAsync(url, {
-    height: 92,
-    width: 94,
+    height: 100,
+    width: 100,
     displayInIframe: false,
   });
 }

@@ -20,6 +20,7 @@ import {
   detectOutliers,
   RegressionResult,
 } from '../../engine/analyticsEngine';
+import { resolveWidgetTarget } from './KpiCardWidget';
 
 interface Props {
   widget: DashboardWidget;
@@ -49,6 +50,9 @@ export const EChartWidget: React.FC<Props> = ({
       widget.style.colorPalette && widget.style.colorPalette.length > 0
         ? widget.style.colorPalette
         : theme.palette;
+    const seriesColors = widget.style.seriesColors ?? {};
+    const colorForKey = (key: string, idx: number) =>
+      seriesColors[key] || palette[idx % palette.length];
 
     if (!sheet || sheet.rows.length === 0) {
       return {
@@ -82,13 +86,16 @@ export const EChartWidget: React.FC<Props> = ({
             widget.aggregation,
           )
         : 0;
-      const target = widget.kpiTarget || Math.max(100, val * 1.25);
+      const dynamicTarget = resolveWidgetTarget(widget, sheets);
+      const target = dynamicTarget && dynamicTarget > 0 ? dynamicTarget : Math.max(100, val * 1.25);
       const pct = target > 0 ? (val / target) * 100 : 0;
       const formattedVal = formatValue(val, widget.numberFormat);
       const displayVal =
         formattedVal.length > 10 && widget.numberFormat === 'currency-brl'
           ? `R$ ${formatValue(val, 'compact')}`
           : formattedVal;
+      const primaryColor = colorForKey(widget.valueField || 'Principal', 0);
+      const secondaryColor = colorForKey('Meta', 2);
 
       return {
         regressionInfo: null,
@@ -114,8 +121,8 @@ export const EChartWidget: React.FC<Props> = ({
                 width: 14,
                 itemStyle: {
                   color: new echarts.graphic.LinearGradient(0, 0, 1, 0, [
-                    { offset: 0, color: palette[0] },
-                    { offset: 1, color: palette[2] || palette[1] },
+                    { offset: 0, color: primaryColor },
+                    { offset: 1, color: secondaryColor },
                   ]),
                 },
               },
@@ -176,7 +183,7 @@ export const EChartWidget: React.FC<Props> = ({
           type: 'scatter',
           data: normalData,
           symbolSize: 10,
-          itemStyle: { color: palette[0], opacity: 0.85 },
+          itemStyle: { color: colorForKey(yField, 0), opacity: 0.85 },
         },
       ];
 
@@ -340,13 +347,16 @@ export const EChartWidget: React.FC<Props> = ({
                 fontSize: 11,
                 formatter: '{b}: {d}%',
               },
-              data: grouped.map((g) => ({
+              data: grouped.map((g, idx) => ({
                 name: g.label,
                 value: g.value,
-                itemStyle:
-                  crossFilter && crossFilter.field === catField && crossFilter.value !== g.label
-                    ? { opacity: 0.35 }
-                    : undefined,
+                itemStyle: {
+                  color: colorForKey(g.label, idx),
+                  opacity:
+                    crossFilter && crossFilter.field === catField && crossFilter.value !== g.label
+                      ? 0.35
+                      : 1,
+                },
               })),
             },
           ],
@@ -388,7 +398,11 @@ export const EChartWidget: React.FC<Props> = ({
                   return `${item.name}\n${formatValue(item.value, 'compact')}`;
                 },
               },
-              data: grouped.map((g) => ({ name: g.label, value: g.value })),
+              data: grouped.map((g, idx) => ({
+                name: g.label,
+                value: g.value,
+                itemStyle: { color: colorForKey(g.label, idx) },
+              })),
             },
           ],
         } as echarts.EChartsOption,
@@ -417,7 +431,11 @@ export const EChartWidget: React.FC<Props> = ({
               breadcrumb: { show: false },
               itemStyle: { borderRadius: 6, gapWidth: 3 },
               label: { show: true, color: '#fff', fontWeight: 600 },
-              data: grouped.map((g) => ({ name: g.label, value: g.value })),
+              data: grouped.map((g, idx) => ({
+                name: g.label,
+                value: g.value,
+                itemStyle: { color: colorForKey(g.label, idx) },
+              })),
             },
           ],
         } as echarts.EChartsOption,
@@ -475,14 +493,19 @@ export const EChartWidget: React.FC<Props> = ({
       }
     }
 
+    const mainSeriesColor = colorForKey(valField, 0);
     const paddedMainData = values.map((v, idx) => {
+      const label = labels[idx];
       const dimmed =
-        crossFilter && crossFilter.field === catField && crossFilter.value !== labels[idx];
+        crossFilter && crossFilter.field === catField && crossFilter.value !== label;
       const isOutlier = outliers[idx];
+      const barColor = isOutlier
+        ? '#f43f5e'
+        : seriesColors[label] || mainSeriesColor;
       return {
         value: v,
         itemStyle: {
-          color: isOutlier ? '#f43f5e' : palette[0],
+          color: barColor,
           opacity: dimmed ? 0.35 : 1,
           borderRadius: isLine ? 0 : isHoriz ? [0, 6, 6, 0] : [6, 6, 0, 0],
         },
@@ -491,6 +514,28 @@ export const EChartWidget: React.FC<Props> = ({
 
     const forecastPad = reg ? reg.forecastPoints.length : 0;
     const mainDataWithForecast = [...paddedMainData, ...Array(forecastPad).fill(null)];
+
+    // Resolve dynamic target value from spreadsheet column OR fixed value
+    let resolvedAnalyticsTarget: number | undefined = undefined;
+    const tMode =
+      widget.analytics.targetMode ??
+      (widget.analytics.targetField
+        ? 'field'
+        : widget.analytics.targetValue !== undefined
+          ? 'fixed'
+          : 'none');
+    if (tMode === 'field' && widget.analytics.targetField) {
+      const tSheet =
+        sheets.find((s) => s.name === (widget.analytics.targetSheet || widget.sheetName)) ?? sheet;
+      if (tSheet && tSheet.rows.length > 0) {
+        resolvedAnalyticsTarget = aggregateValues(
+          tSheet.rows.map((r) => r[widget.analytics.targetField!]),
+          widget.analytics.targetAggregation || 'avg',
+        );
+      }
+    } else if (tMode === 'fixed' && widget.analytics.targetValue !== undefined) {
+      resolvedAnalyticsTarget = widget.analytics.targetValue;
+    }
 
     const markLineData: Record<string, unknown>[] = [];
     if (widget.analytics.showAverageLine && !isHoriz) {
@@ -509,13 +554,14 @@ export const EChartWidget: React.FC<Props> = ({
         label: { formatter: `Mediana: ${formatValue(stats.median, 'compact')}`, color: '#a855f7', fontSize: 10 },
       });
     }
-    if (widget.analytics.targetValue !== undefined && !isHoriz) {
+    if (resolvedAnalyticsTarget !== undefined && Number.isFinite(resolvedAnalyticsTarget) && !isHoriz) {
+      const tLabel = widget.analytics.targetLabel || widget.analytics.targetField || 'Meta';
       markLineData.push({
-        yAxis: widget.analytics.targetValue,
-        name: widget.analytics.targetLabel || 'Meta',
+        yAxis: resolvedAnalyticsTarget,
+        name: tLabel,
         lineStyle: { color: '#10b981', type: 'solid', width: 2 },
         label: {
-          formatter: `${widget.analytics.targetLabel || 'Meta'}: ${formatValue(widget.analytics.targetValue, 'compact')}`,
+          formatter: `${tLabel}: ${formatValue(resolvedAnalyticsTarget, 'compact')}`,
           color: '#10b981',
           fontSize: 10,
         },
@@ -541,13 +587,15 @@ export const EChartWidget: React.FC<Props> = ({
         smooth: widget.style.smoothLine,
         barMaxWidth: 42,
         symbolSize: 7,
+        lineStyle: isLine ? { color: mainSeriesColor, width: 2.5 } : undefined,
+        itemStyle: { color: mainSeriesColor },
         data: mainDataWithForecast,
         areaStyle:
           widget.type === 'area'
             ? {
                 color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
-                  { offset: 0, color: `${palette[0]}66` },
-                  { offset: 1, color: `${palette[0]}05` },
+                  { offset: 0, color: `${mainSeriesColor}66` },
+                  { offset: 1, color: `${mainSeriesColor}05` },
                 ]),
               }
             : undefined,
@@ -568,14 +616,15 @@ export const EChartWidget: React.FC<Props> = ({
 
     // Secondary series for Combo chart
     if (widget.type === 'combo' && widget.secondaryValueField) {
+      const secColor = colorForKey(widget.secondaryValueField, 1);
       series.push({
         name: widget.secondaryValueField,
         type: 'line',
         smooth: true,
         symbolSize: 7,
         data: [...grouped.map((g) => g.secondaryValue ?? 0), ...Array(forecastPad).fill(null)],
-        lineStyle: { width: 2.5, color: palette[1] },
-        itemStyle: { color: palette[1] },
+        lineStyle: { width: 2.5, color: secColor },
+        itemStyle: { color: secColor },
       });
     }
 
@@ -752,7 +801,7 @@ export const EChartWidget: React.FC<Props> = ({
         series,
       } as echarts.EChartsOption,
     };
-  }, [widget, sheet, theme, crossFilter]);
+  }, [widget, sheet, sheets, theme, crossFilter]);
 
   useEffect(() => {
     if (!containerRef.current) return;

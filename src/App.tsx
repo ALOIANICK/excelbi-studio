@@ -10,15 +10,22 @@ import {
   WidgetType,
   WorkbookSheet,
 } from './types/dashboard';
-import { createInitialProject } from './data/sampleWorkbook';
-import { inferSheetColumns } from './engine/dataProcessor';
+import { createInitialProject, createStarterProject } from './data/sampleWorkbook';
 import { getThemeById } from './engine/themes';
 import {
   initOfficeReady,
+  LoadedWorkbookState,
+  loadProjectFromExcelWorkbook,
   openFullscreenDialog,
   readAllExcelSheets,
+  saveProjectToExcelWorkbook,
   toggleBaseSheetsVisibilityInExcel,
 } from './services/excelBridge';
+import {
+  decryptJsonPayload,
+  EncryptedEnvelope,
+  encryptJsonPayload,
+} from './services/cryptoService';
 import { TopToolbar } from './components/TopToolbar';
 import { FormulaBar } from './components/FormulaBar';
 import { NavigationMenu } from './components/NavigationMenu';
@@ -29,59 +36,12 @@ import { SecurityModal } from './components/SecurityModal';
 import { ExportModal } from './components/ExportModal';
 import { LockScreen } from './components/LockScreen';
 
-const STORAGE_KEY = 'excelbi-studio-project-v1';
-
-function loadSavedProject(): DashboardProject {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as DashboardProject;
-      if (parsed && Array.isArray(parsed.pages) && parsed.pages.length > 0) {
-        // Migração suave: limpa subtítulos que exibiam fórmulas e garante coluna Data na base Vendas de exemplo
-        const migratedSheets = parsed.sheets.map((s) => {
-          if (s.name === 'Vendas' && s.rows.length > 0 && !s.columns.some((c) => c.type === 'date')) {
-            const rowsWithDate = s.rows.map((r, idx) => {
-              const mesStr = String(r['Mes'] ?? '');
-              const mMatch = mesStr.match(/^(\d{2})/);
-              const mNum = mMatch ? mMatch[1] : String((idx % 12) + 1).padStart(2, '0');
-              const day = String(5 + (idx % 4) * 6).padStart(2, '0');
-              return { Data: `2026-${mNum}-${day}`, ...r };
-            });
-            return {
-              ...s,
-              rows: rowsWithDate,
-              columns: inferSheetColumns(rowsWithDate),
-            };
-          }
-          return s;
-        });
-
-        const migratedPages = parsed.pages.map((p) => ({
-          ...p,
-          widgets: p.widgets.map((w) =>
-            w.type === 'kpi' && w.subtitle?.trim().startsWith('=')
-              ? { ...w, subtitle: undefined }
-              : w,
-          ),
-        }));
-
-        return {
-          ...parsed,
-          sheets: migratedSheets,
-          pages: migratedPages,
-        };
-      }
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return createInitialProject();
-}
-
 export default function App() {
-  const [project, setProject] = useState<DashboardProject>(() => loadSavedProject());
+  // Sempre abre com o Layout Padrão limpo (sem puxar layout/senha de arquivos antigos!)
+  const [project, setProject] = useState<DashboardProject>(() => createStarterProject());
   const [excelConnected, setExcelConnected] = useState(false);
   const [editMode, setEditMode] = useState(true);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null);
   const formulaInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [activeFilters, setActiveFilters] = useState<ActiveFilter[]>([]);
@@ -97,39 +57,100 @@ export default function App() {
   const [showExport, setShowExport] = useState(initialView === 'export');
   const [showSecurity, setShowSecurity] = useState(initialView === 'security');
 
-  // Lock Screen state
-  const [locked, setLocked] = useState<boolean>(
-    () => Boolean(project.security.enabled && project.security.passwordVerifier),
-  );
+  // Senha 1 por arquivo (somente bloqueia se ESTE arquivo tiver proteção ativa)
+  const [locked, setLocked] = useState<boolean>(false);
   const [sessionPassword, setSessionPassword] = useState<string>('');
+  const [pendingEncrypted, setPendingEncrypted] = useState<{
+    envelope: EncryptedEnvelope;
+    security: SecurityConfig;
+    liveSheets: WorkbookSheet[];
+  } | null>(null);
 
-  // Persist project locally
+  // Monitora estado real de Tela Inteira do navegador / WebView2
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(project));
-    } catch {
-      // ignore quota errors
-    }
-  }, [project]);
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
-  // Initialize Office.js if running inside Excel
+  const handleToggleFullscreen = useCallback(async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Fallback caso o container restrinja Fullscreen API
+      if (excelConnected) openFullscreenDialog();
+    }
+  }, [excelConnected]);
+
+  // Inicializa Office.js e lê APENAS o estado salvo DESTE arquivo Excel (se houver)
   useEffect(() => {
     let mounted = true;
     initOfficeReady().then(async (isExcel) => {
       if (!mounted) return;
       setExcelConnected(isExcel);
-      if (isExcel) {
-        try {
-          const liveSheets = await readAllExcelSheets();
-          if (mounted && liveSheets.some((s) => s.rows.length > 0)) {
-            setProject((prev) => ({
-              ...prev,
-              sheets: liveSheets,
-            }));
-          }
-        } catch {
-          // Keep current sheets if workbook is empty
+      if (!isExcel) return;
+
+      try {
+        const [liveSheets, savedState] = await Promise.all([
+          readAllExcelSheets().catch(() => [] as WorkbookSheet[]),
+          loadProjectFromExcelWorkbook().catch((): LoadedWorkbookState => ({ found: false })),
+        ]);
+        if (!mounted) return;
+
+        if (savedState.found && savedState.encrypted && savedState.envelope) {
+          // Este arquivo específico foi salvo com senha AES-256!
+          const sec: SecurityConfig = savedState.security ?? {
+            enabled: true,
+            applyToWithBases: true,
+            applyToDashOnly: true,
+            lockTitle: 'Dashboard Protegido',
+            lockSubtitle: 'Digite a senha deste arquivo para desbloquear.',
+            hideBaseSheetsInExcel: true,
+          };
+          setPendingEncrypted({
+            envelope: savedState.envelope,
+            security: sec,
+            liveSheets,
+          });
+          setProject((prev) => ({ ...prev, security: sec }));
+          setLocked(true);
+          return;
         }
+
+        if (savedState.found && savedState.project) {
+          // Este arquivo específico já possui um Dashboard salvo — restaura com os dados atuais da planilha
+          const savedProj = savedState.project;
+          const mergedSheets =
+            liveSheets.length > 0
+              ? liveSheets.map((ls) => {
+                  const prevMeta = savedProj.sheets?.find((s) => s.name === ls.name);
+                  return prevMeta ? { ...ls, integrated: prevMeta.integrated } : ls;
+                })
+              : savedProj.sheets;
+
+          setProject({
+            ...savedProj,
+            sheets: mergedSheets,
+          });
+          if (savedProj.security?.enabled && savedProj.security.passwordVerifier) {
+            setLocked(true);
+          }
+          return;
+        }
+
+        // Arquivo Excel novo (sem dashboard salvo): abre layout padrão limpo conectado às abas reais dele!
+        if (liveSheets.some((s) => s.rows.length > 0)) {
+          setProject(createStarterProject(liveSheets));
+          setLocked(false);
+        }
+      } catch {
+        // Mantém layout padrão limpo se a planilha ainda estiver vazia
       }
     });
     return () => {
@@ -233,8 +254,8 @@ export default function App() {
       const secCol = numCols[1]?.name;
 
       const sizeByType: Record<WidgetType, { w: number; h: number; title: string }> = {
-        kpi: { w: 292, h: 136, title: 'Novo Card KPI' },
-        bar: { w: 560, h: 320, title: 'Gráfico de Colunas' },
+        kpi: { w: 292, h: 136, title: valCol || 'Novo Card KPI' },
+        bar: { w: 560, h: 320, title: valCol && strCol ? `${valCol} por ${strCol}` : 'Gráfico de Colunas' },
         horizontalBar: { w: 560, h: 320, title: 'Ranking Horizontal' },
         line: { w: 620, h: 320, title: 'Tendência em Linha' },
         area: { w: 620, h: 320, title: 'Evolução em Área' },
@@ -274,11 +295,13 @@ export default function App() {
         secondaryAggregation: 'avg',
         numberFormat: 'auto',
         sortBy: type === 'bar' || type === 'horizontalBar' ? 'value-desc' : 'none',
-        useExcelFormula: type === 'kpi',
+        useExcelFormula: false,
         excelFormula:
           type === 'kpi' && defaultSheet && valCol
             ? `=SOMA(${defaultSheet.name}[${valCol}])`
             : undefined,
+        kpiTargetMode: 'none',
+        kpiIcon: 'TrendingUp',
         matrixRowField: strCol,
         matrixColField:
           defaultSheet?.columns.find((c) => c.type === 'string' && c.name !== strCol)?.name,
@@ -292,7 +315,7 @@ export default function App() {
         slicerGlobal: true,
         textContent:
           type === 'text'
-            ? `Relatório Executivo — Receita: {=SOMA(${defaultSheet?.name || 'Vendas'}[${valCol || 'Receita'}])}`
+            ? `Relatório Executivo — ${valCol || 'Total'}: {=SOMA(${defaultSheet?.name || 'Vendas'}[${valCol || 'Receita'}])}`
             : undefined,
         textSize: 'xl',
         textAlign: 'left',
@@ -308,6 +331,22 @@ export default function App() {
     },
     [integratedSheets, project.sheets, activePage.widgets.length, updateActivePageWidgets],
   );
+
+  const handleResetToStarter = useCallback(() => {
+    setProject((prev) => createStarterProject(prev.sheets));
+    setSelectedWidgetId(null);
+    setActiveFilters([]);
+    setCrossFilter(null);
+    setLocked(false);
+    setSessionPassword('');
+  }, []);
+
+  const handleLoadDemoTemplate = useCallback(() => {
+    setProject(createInitialProject());
+    setSelectedWidgetId(null);
+    setActiveFilters([]);
+    setCrossFilter(null);
+  }, []);
 
   // Page management
   const handleAddPage = () => {
@@ -361,23 +400,56 @@ export default function App() {
   };
 
   const handleSaveSecurity = async (nextSec: SecurityConfig, rawPassword?: string) => {
-    updateProject({ security: nextSec });
+    const updatedProject: DashboardProject = {
+      ...project,
+      security: nextSec,
+      updatedAt: new Date().toISOString(),
+    };
+    setProject(updatedProject);
+    const activePwd = rawPassword || sessionPassword;
     if (rawPassword) {
       setSessionPassword(rawPassword);
     }
-    if (excelConnected && nextSec.enabled && nextSec.hideBaseSheetsInExcel) {
+    if (excelConnected) {
       try {
-        await toggleBaseSheetsVisibilityInExcel(
-          integratedSheets.map((s) => s.name),
-          true,
-        );
+        const encrypted =
+          nextSec.enabled && activePwd
+            ? await encryptJsonPayload(updatedProject, activePwd)
+            : undefined;
+        await saveProjectToExcelWorkbook(updatedProject, encrypted);
+        if (nextSec.enabled && nextSec.hideBaseSheetsInExcel) {
+          await toggleBaseSheetsVisibilityInExcel(
+            integratedSheets.map((s) => s.name),
+            true,
+          );
+        }
       } catch {
-        // ignore if sheet visibility cannot be changed (e.g. only 1 visible sheet)
+        // ignore if workbook is read-only or single sheet
       }
     }
   };
 
   const handleUnlock = async (pwd: string) => {
+    if (pendingEncrypted) {
+      const decryptedProj = await decryptJsonPayload<DashboardProject>(
+        pendingEncrypted.envelope,
+        pwd,
+      );
+      const mergedSheets =
+        pendingEncrypted.liveSheets.length > 0
+          ? pendingEncrypted.liveSheets.map((ls) => {
+              const prevMeta = decryptedProj.sheets?.find((s) => s.name === ls.name);
+              return prevMeta ? { ...ls, integrated: prevMeta.integrated } : ls;
+            })
+          : decryptedProj.sheets;
+
+      setProject({
+        ...decryptedProj,
+        sheets: mergedSheets,
+      });
+      setPendingEncrypted(null);
+    }
+
     setSessionPassword(pwd);
     setLocked(false);
     if (excelConnected) {
@@ -417,7 +489,7 @@ export default function App() {
   if (locked) {
     return (
       <LockScreen
-        security={project.security}
+        security={pendingEncrypted?.security ?? project.security}
         projectName={project.name}
         onUnlock={handleUnlock}
       />
@@ -436,11 +508,14 @@ export default function App() {
         editMode={editMode}
         securityEnabled={project.security.enabled}
         activeFilterCount={activeFilterCount}
+        isFullscreen={isFullscreen}
         onChangeProjectName={(name) => updateProject({ name })}
         onToggleEditMode={() => {
           setEditMode((v) => !v);
           setSelectedWidgetId(null);
         }}
+        onToggleFullscreen={handleToggleFullscreen}
+        onResetToStarter={handleResetToStarter}
         onAddWidget={handleAddWidget}
         onOpenDataSources={() => setShowDataSources(true)}
         onOpenSecurity={() => setShowSecurity(true)}
@@ -501,6 +576,9 @@ export default function App() {
             onBringToFront={handleBringToFront}
             onChangeFilter={handleChangeFilter}
             onCrossFilter={setCrossFilter}
+            onQuickAddWidget={handleAddWidget}
+            onOpenDataSources={() => setShowDataSources(true)}
+            onLoadDemoTemplate={!excelConnected ? handleLoadDemoTemplate : undefined}
           />
         </div>
 

@@ -6,7 +6,7 @@ import { verifyPassword } from '../services/cryptoService';
 interface Props {
   security: SecurityConfig;
   projectName: string;
-  onUnlock: (password: string) => void;
+  onUnlock: (password: string) => void | Promise<void>;
 }
 
 export const LockScreen: React.FC<Props> = ({ security, projectName, onUnlock }) => {
@@ -32,9 +32,9 @@ export const LockScreen: React.FC<Props> = ({ security, projectName, onUnlock })
           return;
         }
       }
-      onUnlock(password);
+      await onUnlock(password);
     } catch {
-      setError('Erro ao validar a senha.');
+      setError('Senha incorreta ou falha ao descriptografar este arquivo.');
     } finally {
       setChecking(false);
     }

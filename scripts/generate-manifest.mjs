@@ -39,6 +39,7 @@ copy /Y "%~dp0manifest-empresa.xml" "%CATALOG_DIR%\\manifest.xml" >nul
 reg add "HKCU\\Software\\Microsoft\\Office\\16.0\\WEF\\TrustedCatalogs\\{D8A6F2E1-4C7B-4F1A-9E8D-2B5C7A1F3E90}" /v Id /t REG_SZ /d "{D8A6F2E1-4C7B-4F1A-9E8D-2B5C7A1F3E90}" /f >nul
 reg add "HKCU\\Software\\Microsoft\\Office\\16.0\\WEF\\TrustedCatalogs\\{D8A6F2E1-4C7B-4F1A-9E8D-2B5C7A1F3E90}" /v Url /t REG_SZ /d "%CATALOG_DIR%" /f >nul
 reg add "HKCU\\Software\\Microsoft\\Office\\16.0\\WEF\\TrustedCatalogs\\{D8A6F2E1-4C7B-4F1A-9E8D-2B5C7A1F3E90}" /v Flags /t REG_DWORD /d 1 /f >nul
+reg add "HKCU\\Software\\Microsoft\\Office\\16.0\\WEF\\Developer" /v "%CATALOG_DIR%\\manifest.xml" /t REG_SZ /d "%CATALOG_DIR%\\manifest.xml" /f >nul
 
 echo.
 echo [OK] Manifesto instalado em: %CATALOG_DIR%

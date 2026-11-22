@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from 'react';
 import {
   Activity,
+  Ban,
   Database,
   Layout,
   Palette,
+  RotateCcw,
   Sliders,
   Sparkles,
   Upload,
@@ -20,6 +22,7 @@ import {
   WidgetType,
 } from '../types/dashboard';
 import { DASHBOARD_THEMES, getThemeById } from '../engine/themes';
+import { KPI_ICON_OPTIONS } from './widgets/KpiCardWidget';
 
 interface Props {
   project: DashboardProject;
@@ -77,10 +80,54 @@ export const PropertiesPanel: React.FC<Props> = ({
   const theme = getThemeById(project.themeId);
   const bg: BackgroundConfig = project.customBackground ?? theme.background;
 
+  // Variáveis/Categorias disponíveis no gráfico selecionado para personalização individual de cores
+  const colorVariables = useMemo(() => {
+    if (!selectedWidget || !currentSheet) return [];
+    const t = selectedWidget.type;
+    if (['kpi', 'matrix', 'table', 'slicer', 'text'].includes(t)) return [];
+
+    if (t === 'gauge') {
+      return [selectedWidget.valueField || 'Principal', 'Meta'];
+    }
+    if (t === 'scatter') {
+      return [selectedWidget.valueField || 'Série'];
+    }
+    if (t === 'line' || t === 'area') {
+      return [selectedWidget.valueField || 'Série'];
+    }
+    if (t === 'combo') {
+      const list = [selectedWidget.valueField || 'Colunas'];
+      if (selectedWidget.secondaryValueField) list.push(selectedWidget.secondaryValueField);
+      return list;
+    }
+
+    // Pizza, Rosca, Funil, Treemap, Colunas, Barras, Radar: lista categorias distintas
+    const catField = selectedWidget.categoryField || currentSheet.columns[0]?.name;
+    if (!catField) return [];
+    const cats = Array.from(
+      new Set(currentSheet.rows.map((r) => String(r[catField] ?? '(Vazio)'))),
+    ).slice(0, 20);
+    if (t === 'bar' || t === 'horizontalBar') {
+      // Também permite mudar a cor padrão da série principal no topo
+      return [selectedWidget.valueField || 'Todas as barras', ...cats];
+    }
+    return cats;
+  }, [selectedWidget, currentSheet]);
+
   const updateStyle = (patch: Partial<DashboardWidget['style']>) => {
     if (!selectedWidget) return;
     onUpdateWidget(selectedWidget.id, {
       style: { ...selectedWidget.style, ...patch },
+    });
+  };
+
+  const updateSeriesColor = (key: string, color: string) => {
+    if (!selectedWidget) return;
+    updateStyle({
+      seriesColors: {
+        ...(selectedWidget.style.seriesColors ?? {}),
+        [key]: color,
+      },
     });
   };
 
@@ -115,6 +162,32 @@ export const PropertiesPanel: React.FC<Props> = ({
   const inputClass =
     'w-full rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-100 outline-none focus:border-indigo-500';
   const labelClass = 'mb-1 block text-[11px] font-medium text-slate-400';
+
+  const kpiTargetMode =
+    selectedWidget?.kpiTargetMode ??
+    (selectedWidget?.kpiTargetField
+      ? 'field'
+      : selectedWidget?.kpiTarget !== undefined
+        ? 'fixed'
+        : 'none');
+
+  const kpiTargetSheetObj =
+    integratedSheets.find(
+      (s) => s.name === (selectedWidget?.kpiTargetSheet || selectedWidget?.sheetName),
+    ) ?? currentSheet;
+
+  const analyticsTargetMode =
+    selectedWidget?.analytics.targetMode ??
+    (selectedWidget?.analytics.targetField
+      ? 'field'
+      : selectedWidget?.analytics.targetValue !== undefined
+        ? 'fixed'
+        : 'none');
+
+  const analyticsTargetSheetObj =
+    integratedSheets.find(
+      (s) => s.name === (selectedWidget?.analytics.targetSheet || selectedWidget?.sheetName),
+    ) ?? currentSheet;
 
   return (
     <aside className="flex w-80 shrink-0 flex-col border-l border-slate-800 bg-slate-950/95 text-slate-100">
@@ -173,6 +246,7 @@ export const PropertiesPanel: React.FC<Props> = ({
       <div className="flex-1 space-y-4 overflow-y-auto p-3.5">
         {activeTab === 'data' && selectedWidget && (
           <>
+            {/* 1. TIPO DE VISUAL */}
             <div>
               <label className={labelClass}>Tipo de Visual</label>
               <select
@@ -190,85 +264,34 @@ export const PropertiesPanel: React.FC<Props> = ({
               </select>
             </div>
 
-            <div className="grid grid-cols-1 gap-2.5">
-              <div>
-                <label className={labelClass}>Título do Visual</label>
-                <input
-                  value={selectedWidget.title}
-                  onChange={(e) => onUpdateWidget(selectedWidget.id, { title: e.target.value })}
-                  className={inputClass}
-                />
-              </div>
-              <div>
-                <label className={labelClass}>Subtítulo (opcional)</label>
-                <input
-                  value={selectedWidget.subtitle || ''}
-                  onChange={(e) => onUpdateWidget(selectedWidget.id, { subtitle: e.target.value })}
-                  className={inputClass}
-                  placeholder="Ex: Dados atualizados do Excel"
-                />
-              </div>
-            </div>
+            {/* 2. CAMPOS: ABA / EIXO / VALOR / MÉTRICA (SEMPRE LOGO APÓS O TIPO DE VISUAL) */}
+            {selectedWidget.type !== 'text' ? (
+              <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+                <div className="text-[11px] font-bold tracking-wide text-indigo-300 uppercase">
+                  Campos & Dados
+                </div>
 
-            {selectedWidget.type === 'text' ? (
-              <div className="space-y-3">
                 <div>
-                  <label className={labelClass}>Conteúdo (suporta {'{=SOMA(Vendas[Receita])}'})</label>
-                  <textarea
-                    rows={4}
-                    value={selectedWidget.textContent || ''}
-                    onChange={(e) =>
-                      onUpdateWidget(selectedWidget.id, { textContent: e.target.value })
-                    }
-                    className={inputClass}
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className={labelClass}>Tamanho</label>
-                    <select
-                      value={selectedWidget.textSize || 'lg'}
-                      onChange={(e) =>
-                        onUpdateWidget(selectedWidget.id, {
-                          textSize: e.target.value as DashboardWidget['textSize'],
-                        })
-                      }
-                      className={selectClass}
-                    >
-                      <option value="sm">Pequeno</option>
-                      <option value="md">Normal</option>
-                      <option value="lg">Grande</option>
-                      <option value="xl">Extra Grande</option>
-                      <option value="2xl">Título Hero</option>
-                    </select>
-                  </div>
-                  <div>
-                    <label className={labelClass}>Alinhamento</label>
-                    <select
-                      value={selectedWidget.textAlign || 'left'}
-                      onChange={(e) =>
-                        onUpdateWidget(selectedWidget.id, {
-                          textAlign: e.target.value as DashboardWidget['textAlign'],
-                        })
-                      }
-                      className={selectClass}
-                    >
-                      <option value="left">Esquerda</option>
-                      <option value="center">Centro</option>
-                      <option value="right">Direita</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-            ) : (
-              <>
-                <div>
-                  <label className={labelClass}>Aba do Excel (Fonte de Dados)</label>
+                  <label className={labelClass}>Aba do Excel (Fonte)</label>
                   <select
                     value={selectedWidget.sheetName || currentSheet?.name || ''}
-                    onChange={(e) =>
-                      onUpdateWidget(selectedWidget.id, { sheetName: e.target.value })
-                    }
+                    onChange={(e) => {
+                      const nextSheet = integratedSheets.find((s) => s.name === e.target.value);
+                      const firstStr =
+                        nextSheet?.columns.find((c) => c.type === 'string')?.name ??
+                        nextSheet?.columns[0]?.name;
+                      const firstNum =
+                        nextSheet?.columns.find((c) => c.type === 'number')?.name ??
+                        nextSheet?.columns[1]?.name ??
+                        firstStr;
+                      onUpdateWidget(selectedWidget.id, {
+                        sheetName: e.target.value,
+                        categoryField: firstStr,
+                        valueField: firstNum,
+                        slicerField: firstStr,
+                        matrixRowField: firstStr,
+                      });
+                    }}
                     className={selectClass}
                   >
                     {integratedSheets.map((s) => (
@@ -279,43 +302,9 @@ export const PropertiesPanel: React.FC<Props> = ({
                   </select>
                 </div>
 
-                {/* KPI Formula Mode — editado na Barra de Fórmulas superior */}
-                {selectedWidget.type === 'kpi' && (
-                  <div className="space-y-2 rounded-xl border border-indigo-500/30 bg-indigo-500/8 p-3">
-                    <label className="flex cursor-pointer items-center justify-between text-xs font-semibold text-indigo-300">
-                      <span className="flex items-center gap-1.5">
-                        <Sparkles className="h-3.5 w-3.5" />
-                        Usar Fórmula Estilo Excel
-                      </span>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(selectedWidget.useExcelFormula)}
-                        onChange={(e) =>
-                          onUpdateWidget(selectedWidget.id, {
-                            useExcelFormula: e.target.checked,
-                            excelFormula:
-                              selectedWidget.excelFormula ||
-                              `=SOMA(${currentSheet?.name || 'Vendas'}[${selectedWidget.valueField || currentSheet?.columns.find((c) => c.type === 'number')?.name || 'Receita'}])`,
-                          })
-                        }
-                        className="accent-indigo-500"
-                      />
-                    </label>
-                    {selectedWidget.useExcelFormula && (
-                      <button
-                        type="button"
-                        onClick={onFocusFormulaBar}
-                        className="w-full rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-2.5 py-1.5 text-[11px] font-semibold text-indigo-200 transition hover:bg-indigo-600/35"
-                      >
-                        ↑ Editar na Barra de Fórmulas Superior
-                      </button>
-                    )}
-                  </div>
-                )}
-
                 {/* Slicer Fields */}
                 {selectedWidget.type === 'slicer' && currentSheet && (
-                  <div className="space-y-2.5">
+                  <>
                     <div>
                       <label className={labelClass}>Coluna do Filtro</label>
                       <select
@@ -361,12 +350,12 @@ export const PropertiesPanel: React.FC<Props> = ({
                         className="accent-indigo-500"
                       />
                     </label>
-                  </div>
+                  </>
                 )}
 
                 {/* Matrix Fields */}
                 {selectedWidget.type === 'matrix' && currentSheet && (
-                  <div className="space-y-2.5">
+                  <>
                     <div>
                       <label className={labelClass}>Linhas da Matriz</label>
                       <select
@@ -402,97 +391,12 @@ export const PropertiesPanel: React.FC<Props> = ({
                         ))}
                       </select>
                     </div>
-                    <label className="flex items-center justify-between text-xs text-slate-300">
-                      <span>Formatação Condicional (Heatmap)</span>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(selectedWidget.matrixShowHeatmap)}
-                        onChange={(e) =>
-                          onUpdateWidget(selectedWidget.id, { matrixShowHeatmap: e.target.checked })
-                        }
-                        className="accent-indigo-500"
-                      />
-                    </label>
-                    <label className="flex items-center justify-between text-xs text-slate-300">
-                      <span>Exibir Totais de Linha/Coluna</span>
-                      <input
-                        type="checkbox"
-                        checked={selectedWidget.matrixShowTotals !== false}
-                        onChange={(e) =>
-                          onUpdateWidget(selectedWidget.id, { matrixShowTotals: e.target.checked })
-                        }
-                        className="accent-indigo-500"
-                      />
-                    </label>
-                  </div>
+                  </>
                 )}
 
-                {/* Table Columns */}
-                {selectedWidget.type === 'table' && currentSheet && (
-                  <div className="space-y-2.5">
-                    <div>
-                      <label className={labelClass}>Colunas visíveis</label>
-                      <div className="max-h-36 space-y-1 overflow-auto rounded-lg border border-slate-800 bg-slate-900/70 p-2">
-                        {currentSheet.columns.map((c) => {
-                          const cols = selectedWidget.tableColumns ?? currentSheet.columns.map((x) => x.name);
-                          const checked = cols.includes(c.name);
-                          return (
-                            <label key={c.name} className="flex items-center gap-2 text-xs">
-                              <input
-                                type="checkbox"
-                                checked={checked}
-                                onChange={() => {
-                                  const next = checked
-                                    ? cols.filter((x) => x !== c.name)
-                                    : [...cols, c.name];
-                                  onUpdateWidget(selectedWidget.id, { tableColumns: next });
-                                }}
-                                className="accent-indigo-500"
-                              />
-                              <span>{c.name}</span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <div>
-                      <label className={labelClass}>Coluna com Barra de Dados</label>
-                      <select
-                        value={selectedWidget.tableDataBarColumn || ''}
-                        onChange={(e) =>
-                          onUpdateWidget(selectedWidget.id, {
-                            tableDataBarColumn: e.target.value || undefined,
-                          })
-                        }
-                        className={selectClass}
-                      >
-                        <option value="">Nenhuma</option>
-                        {currentSheet.columns
-                          .filter((c) => c.type === 'number')
-                          .map((c) => (
-                            <option key={c.name} value={c.name}>
-                              {c.name}
-                            </option>
-                          ))}
-                      </select>
-                    </div>
-                    <label className="flex items-center justify-between text-xs text-slate-300">
-                      <span>Exibir Rodapé de Totais</span>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(selectedWidget.tableShowTotals)}
-                        onChange={(e) =>
-                          onUpdateWidget(selectedWidget.id, { tableShowTotals: e.target.checked })
-                        }
-                        className="accent-indigo-500"
-                      />
-                    </label>
-                  </div>
-                )}
-
-                {/* Standard Chart Fields */}
+                {/* Standard Chart / KPI / Matrix Value Fields */}
                 {!['slicer', 'table'].includes(selectedWidget.type) && currentSheet && (
-                  <div className="space-y-2.5">
+                  <>
                     {!['kpi', 'gauge', 'matrix'].includes(selectedWidget.type) && (
                       <div>
                         <label className={labelClass}>
@@ -601,23 +505,6 @@ export const PropertiesPanel: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    {(selectedWidget.type === 'kpi' || selectedWidget.type === 'gauge') && (
-                      <div>
-                        <label className={labelClass}>Meta / Alvo (Target)</label>
-                        <input
-                          type="number"
-                          value={selectedWidget.kpiTarget ?? ''}
-                          onChange={(e) =>
-                            onUpdateWidget(selectedWidget.id, {
-                              kpiTarget: e.target.value ? Number(e.target.value) : undefined,
-                            })
-                          }
-                          placeholder="Ex: 3500000"
-                          className={inputClass}
-                        />
-                      </div>
-                    )}
-
                     {!['kpi', 'gauge', 'scatter', 'matrix'].includes(selectedWidget.type) && (
                       <div className="grid grid-cols-2 gap-2">
                         <div>
@@ -654,10 +541,388 @@ export const PropertiesPanel: React.FC<Props> = ({
                         </div>
                       </div>
                     )}
+                  </>
+                )}
+
+                {/* Matrix checkboxes */}
+                {selectedWidget.type === 'matrix' && (
+                  <div className="space-y-1.5 pt-1">
+                    <label className="flex items-center justify-between text-xs text-slate-300">
+                      <span>Formatação Condicional (Heatmap)</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedWidget.matrixShowHeatmap)}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, { matrixShowHeatmap: e.target.checked })
+                        }
+                        className="accent-indigo-500"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between text-xs text-slate-300">
+                      <span>Exibir Totais de Linha/Coluna</span>
+                      <input
+                        type="checkbox"
+                        checked={selectedWidget.matrixShowTotals !== false}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, { matrixShowTotals: e.target.checked })
+                        }
+                        className="accent-indigo-500"
+                      />
+                    </label>
                   </div>
                 )}
-              </>
+
+                {/* Table Columns */}
+                {selectedWidget.type === 'table' && currentSheet && (
+                  <div className="space-y-2.5">
+                    <div>
+                      <label className={labelClass}>Colunas visíveis</label>
+                      <div className="max-h-36 space-y-1 overflow-auto rounded-lg border border-slate-800 bg-slate-900/70 p-2">
+                        {currentSheet.columns.map((c) => {
+                          const cols =
+                            selectedWidget.tableColumns ?? currentSheet.columns.map((x) => x.name);
+                          const checked = cols.includes(c.name);
+                          return (
+                            <label key={c.name} className="flex items-center gap-2 text-xs">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {
+                                  const next = checked
+                                    ? cols.filter((x) => x !== c.name)
+                                    : [...cols, c.name];
+                                  onUpdateWidget(selectedWidget.id, { tableColumns: next });
+                                }}
+                                className="accent-indigo-500"
+                              />
+                              <span>{c.name}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div>
+                      <label className={labelClass}>Coluna com Barra de Dados</label>
+                      <select
+                        value={selectedWidget.tableDataBarColumn || ''}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, {
+                            tableDataBarColumn: e.target.value || undefined,
+                          })
+                        }
+                        className={selectClass}
+                      >
+                        <option value="">Nenhuma</option>
+                        {currentSheet.columns
+                          .filter((c) => c.type === 'number')
+                          .map((c) => (
+                            <option key={c.name} value={c.name}>
+                              {c.name}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+                    <label className="flex items-center justify-between text-xs text-slate-300">
+                      <span>Exibir Rodapé de Totais</span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedWidget.tableShowTotals)}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, { tableShowTotals: e.target.checked })
+                        }
+                        className="accent-indigo-500"
+                      />
+                    </label>
+                  </div>
+                )}
+
+                {/* KPI Formula Shortcut */}
+                {selectedWidget.type === 'kpi' && (
+                  <div className="space-y-2 rounded-lg border border-indigo-500/30 bg-indigo-500/8 p-2.5">
+                    <label className="flex cursor-pointer items-center justify-between text-xs font-semibold text-indigo-300">
+                      <span className="flex items-center gap-1.5">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Usar Fórmula Estilo Excel
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedWidget.useExcelFormula)}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, {
+                            useExcelFormula: e.target.checked,
+                            excelFormula:
+                              selectedWidget.excelFormula ||
+                              `=SOMA(${currentSheet?.name || 'Vendas'}[${selectedWidget.valueField || currentSheet?.columns.find((c) => c.type === 'number')?.name || 'Receita'}])`,
+                          })
+                        }
+                        className="accent-indigo-500"
+                      />
+                    </label>
+                    {selectedWidget.useExcelFormula && (
+                      <button
+                        type="button"
+                        onClick={onFocusFormulaBar}
+                        className="w-full rounded-lg border border-indigo-500/40 bg-indigo-600/20 px-2 py-1 text-[11px] font-semibold text-indigo-200 transition hover:bg-indigo-600/35"
+                      >
+                        ↑ Editar na Barra de Fórmulas Superior
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Texto / Cabeçalho */
+              <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+                <div>
+                  <label className={labelClass}>Conteúdo (suporta {'{=SOMA(Aba[Coluna])}'})</label>
+                  <textarea
+                    rows={4}
+                    value={selectedWidget.textContent || ''}
+                    onChange={(e) =>
+                      onUpdateWidget(selectedWidget.id, { textContent: e.target.value })
+                    }
+                    className={inputClass}
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className={labelClass}>Tamanho</label>
+                    <select
+                      value={selectedWidget.textSize || 'lg'}
+                      onChange={(e) =>
+                        onUpdateWidget(selectedWidget.id, {
+                          textSize: e.target.value as DashboardWidget['textSize'],
+                        })
+                      }
+                      className={selectClass}
+                    >
+                      <option value="sm">Pequeno</option>
+                      <option value="md">Normal</option>
+                      <option value="lg">Grande</option>
+                      <option value="xl">Extra Grande</option>
+                      <option value="2xl">Título Hero</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className={labelClass}>Alinhamento</label>
+                    <select
+                      value={selectedWidget.textAlign || 'left'}
+                      onChange={(e) =>
+                        onUpdateWidget(selectedWidget.id, {
+                          textAlign: e.target.value as DashboardWidget['textAlign'],
+                        })
+                      }
+                      className={selectClass}
+                    >
+                      <option value="left">Esquerda</option>
+                      <option value="center">Centro</option>
+                      <option value="right">Direita</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
             )}
+
+            {/* 3. META / MÉDIA DE REFERÊNCIA (CAMPO DA PLANILHA OU FIXO) PARA KPI / GAUGE */}
+            {(selectedWidget.type === 'kpi' || selectedWidget.type === 'gauge') && (
+              <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+                <div className="text-[11px] font-bold tracking-wide text-emerald-300 uppercase">
+                  Meta / Referência (Planilha)
+                </div>
+
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'none', label: 'Nenhuma' },
+                      { id: 'field', label: 'Da Planilha' },
+                      { id: 'fixed', label: 'Valor Fixo' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        const firstNum = kpiTargetSheetObj?.columns.find(
+                          (c) => c.type === 'number',
+                        )?.name;
+                        onUpdateWidget(selectedWidget.id, {
+                          kpiTargetMode: opt.id,
+                          kpiTargetSheet:
+                            opt.id === 'field'
+                              ? selectedWidget.kpiTargetSheet || currentSheet?.name
+                              : selectedWidget.kpiTargetSheet,
+                          kpiTargetField:
+                            opt.id === 'field'
+                              ? selectedWidget.kpiTargetField || firstNum
+                              : selectedWidget.kpiTargetField,
+                          kpiTargetAggregation:
+                            opt.id === 'field'
+                              ? selectedWidget.kpiTargetAggregation || 'avg'
+                              : selectedWidget.kpiTargetAggregation,
+                        });
+                      }}
+                      className={`rounded-lg py-1.5 text-[11px] font-semibold transition ${
+                        kpiTargetMode === opt.id
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {kpiTargetMode === 'field' && (
+                  <div className="space-y-2">
+                    <div>
+                      <label className={labelClass}>Aba da Referência / Meta</label>
+                      <select
+                        value={selectedWidget.kpiTargetSheet || currentSheet?.name || ''}
+                        onChange={(e) => {
+                          const sObj = integratedSheets.find((s) => s.name === e.target.value);
+                          onUpdateWidget(selectedWidget.id, {
+                            kpiTargetMode: 'field',
+                            kpiTargetSheet: e.target.value,
+                            kpiTargetField:
+                              sObj?.columns.find((c) => c.type === 'number')?.name ??
+                              sObj?.columns[0]?.name,
+                          });
+                        }}
+                        className={selectClass}
+                      >
+                        {integratedSheets.map((s) => (
+                          <option key={s.id} value={s.name}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className={labelClass}>Coluna da Planilha</label>
+                        <select
+                          value={selectedWidget.kpiTargetField || ''}
+                          onChange={(e) =>
+                            onUpdateWidget(selectedWidget.id, {
+                              kpiTargetMode: 'field',
+                              kpiTargetField: e.target.value,
+                            })
+                          }
+                          className={selectClass}
+                        >
+                          {(kpiTargetSheetObj?.columns ?? []).map((c) => (
+                            <option key={c.name} value={c.name}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className={labelClass}>Cálculo</label>
+                        <select
+                          value={selectedWidget.kpiTargetAggregation || 'avg'}
+                          onChange={(e) =>
+                            onUpdateWidget(selectedWidget.id, {
+                              kpiTargetMode: 'field',
+                              kpiTargetAggregation: e.target.value as AggregationType,
+                            })
+                          }
+                          className={selectClass}
+                        >
+                          <option value="avg">Média</option>
+                          <option value="sum">Soma</option>
+                          <option value="max">Máximo</option>
+                          <option value="min">Mínimo</option>
+                          <option value="median">Mediana</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {kpiTargetMode === 'fixed' && (
+                  <div>
+                    <label className={labelClass}>Valor Manual</label>
+                    <input
+                      type="number"
+                      value={selectedWidget.kpiTarget ?? ''}
+                      onChange={(e) =>
+                        onUpdateWidget(selectedWidget.id, {
+                          kpiTargetMode: 'fixed',
+                          kpiTarget: e.target.value ? Number(e.target.value) : undefined,
+                        })
+                      }
+                      placeholder="Ex: 3500000"
+                      className={inputClass}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 4. SELETOR DE ÍCONE DO CARD KPI (COM OPÇÃO SEM ÍCONE) */}
+            {selectedWidget.type === 'kpi' && (
+              <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/50 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold tracking-wide text-slate-300 uppercase">
+                    Figura / Ícone do Card
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    {KPI_ICON_OPTIONS.find((o) => o.id === (selectedWidget.kpiIcon || 'TrendingUp'))
+                      ?.label || 'Personalizado'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-6 gap-1.5">
+                  {KPI_ICON_OPTIONS.map((opt) => {
+                    const active = (selectedWidget.kpiIcon || 'TrendingUp') === opt.id;
+                    const IconComp = opt.Icon;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        title={opt.label}
+                        onClick={() => onUpdateWidget(selectedWidget.id, { kpiIcon: opt.id })}
+                        className={`flex h-9 items-center justify-center rounded-lg border transition ${
+                          active
+                            ? 'border-indigo-400 bg-indigo-600/30 text-white'
+                            : 'border-slate-800 bg-slate-900 text-slate-400 hover:border-slate-600 hover:text-white'
+                        }`}
+                      >
+                        {IconComp ? (
+                          <IconComp className="h-4 w-4" />
+                        ) : (
+                          <Ban className="h-3.5 w-3.5 text-rose-400" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* 5. TÍTULO E SUBTÍTULO (APÓS OS CAMPOS DE DADOS) */}
+            <div className="space-y-2 rounded-xl border border-slate-800 bg-slate-900/40 p-3">
+              <div className="text-[11px] font-bold tracking-wide text-slate-400 uppercase">
+                Identificação
+              </div>
+              <div>
+                <label className={labelClass}>Título do Visual</label>
+                <input
+                  value={selectedWidget.title}
+                  onChange={(e) => onUpdateWidget(selectedWidget.id, { title: e.target.value })}
+                  className={inputClass}
+                />
+              </div>
+              <div>
+                <label className={labelClass}>Subtítulo (opcional)</label>
+                <input
+                  value={selectedWidget.subtitle || ''}
+                  onChange={(e) => onUpdateWidget(selectedWidget.id, { subtitle: e.target.value })}
+                  className={inputClass}
+                  placeholder="Ex: Acumulado no trimestre"
+                />
+              </div>
+            </div>
           </>
         )}
 
@@ -770,7 +1035,7 @@ export const PropertiesPanel: React.FC<Props> = ({
               </div>
 
               <label className="flex items-center justify-between text-xs">
-                <span>Linha de Média</span>
+                <span>Linha de Média (automática da série)</span>
                 <input
                   type="checkbox"
                   checked={selectedWidget.analytics.showAverageLine}
@@ -819,38 +1084,214 @@ export const PropertiesPanel: React.FC<Props> = ({
                 />
               </label>
 
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <div>
-                  <label className={labelClass}>Linha de Meta (Valor)</label>
-                  <input
-                    type="number"
-                    value={selectedWidget.analytics.targetValue ?? ''}
-                    onChange={(e) =>
-                      updateAnalytics({
-                        targetValue: e.target.value ? Number(e.target.value) : undefined,
-                      })
-                    }
-                    placeholder="Opcional"
-                    className={inputClass}
-                  />
+              {/* Linha de Meta / Média a partir de Coluna da Planilha */}
+              <div className="space-y-2 border-t border-slate-800 pt-2.5">
+                <div className="text-[11px] font-bold text-emerald-300">
+                  Linha de Meta / Média (Coluna da Planilha)
                 </div>
-                <div>
-                  <label className={labelClass}>Rótulo da Meta</label>
-                  <input
-                    value={selectedWidget.analytics.targetLabel || ''}
-                    onChange={(e) => updateAnalytics({ targetLabel: e.target.value })}
-                    placeholder="Meta"
-                    className={inputClass}
-                  />
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      { id: 'none', label: 'Off' },
+                      { id: 'field', label: 'Da Planilha' },
+                      { id: 'fixed', label: 'Manual' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        const firstNum = analyticsTargetSheetObj?.columns.find(
+                          (c) => c.type === 'number',
+                        )?.name;
+                        updateAnalytics({
+                          targetMode: opt.id,
+                          targetSheet:
+                            opt.id === 'field'
+                              ? selectedWidget.analytics.targetSheet || currentSheet?.name
+                              : selectedWidget.analytics.targetSheet,
+                          targetField:
+                            opt.id === 'field'
+                              ? selectedWidget.analytics.targetField || firstNum
+                              : selectedWidget.analytics.targetField,
+                          targetAggregation:
+                            opt.id === 'field'
+                              ? selectedWidget.analytics.targetAggregation || 'avg'
+                              : selectedWidget.analytics.targetAggregation,
+                        });
+                      }}
+                      className={`rounded-lg py-1 text-[11px] font-semibold transition ${
+                        analyticsTargetMode === opt.id
+                          ? 'bg-emerald-600 text-white'
+                          : 'bg-slate-800 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
                 </div>
+
+                {analyticsTargetMode === 'field' && (
+                  <div className="space-y-2">
+                    <div>
+                      <label className={labelClass}>Aba</label>
+                      <select
+                        value={selectedWidget.analytics.targetSheet || currentSheet?.name || ''}
+                        onChange={(e) => {
+                          const sObj = integratedSheets.find((s) => s.name === e.target.value);
+                          updateAnalytics({
+                            targetMode: 'field',
+                            targetSheet: e.target.value,
+                            targetField:
+                              sObj?.columns.find((c) => c.type === 'number')?.name ??
+                              sObj?.columns[0]?.name,
+                          });
+                        }}
+                        className={selectClass}
+                      >
+                        {integratedSheets.map((s) => (
+                          <option key={s.id} value={s.name}>
+                            {s.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <label className={labelClass}>Coluna</label>
+                        <select
+                          value={selectedWidget.analytics.targetField || ''}
+                          onChange={(e) =>
+                            updateAnalytics({ targetMode: 'field', targetField: e.target.value })
+                          }
+                          className={selectClass}
+                        >
+                          {(analyticsTargetSheetObj?.columns ?? []).map((c) => (
+                            <option key={c.name} value={c.name}>
+                              {c.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div>
+                        <label className={labelClass}>Agregação</label>
+                        <select
+                          value={selectedWidget.analytics.targetAggregation || 'avg'}
+                          onChange={(e) =>
+                            updateAnalytics({
+                              targetMode: 'field',
+                              targetAggregation: e.target.value as AggregationType,
+                            })
+                          }
+                          className={selectClass}
+                        >
+                          <option value="avg">Média</option>
+                          <option value="sum">Soma</option>
+                          <option value="max">Máximo</option>
+                          <option value="min">Mínimo</option>
+                          <option value="median">Mediana</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div>
+                      <label className={labelClass}>Rótulo da Linha</label>
+                      <input
+                        value={selectedWidget.analytics.targetLabel || ''}
+                        onChange={(e) => updateAnalytics({ targetLabel: e.target.value })}
+                        placeholder="Ex: Meta / Média Orçada"
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+                )}
+
+                {analyticsTargetMode === 'fixed' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className={labelClass}>Valor Manual</label>
+                      <input
+                        type="number"
+                        value={selectedWidget.analytics.targetValue ?? ''}
+                        onChange={(e) =>
+                          updateAnalytics({
+                            targetMode: 'fixed',
+                            targetValue: e.target.value ? Number(e.target.value) : undefined,
+                          })
+                        }
+                        placeholder="Ex: 50000"
+                        className={inputClass}
+                      />
+                    </div>
+                    <div>
+                      <label className={labelClass}>Rótulo</label>
+                      <input
+                        value={selectedWidget.analytics.targetLabel || ''}
+                        onChange={(e) => updateAnalytics({ targetLabel: e.target.value })}
+                        placeholder="Meta"
+                        className={inputClass}
+                      />
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
         )}
 
-        {/* TAB 3: WIDGET STYLE & POSITION */}
+        {/* TAB 3: WIDGET STYLE, COLORS PER VARIABLE & POSITION */}
         {activeTab === 'style' && selectedWidget && (
           <div className="space-y-4">
+            {/* Cores individuais por variável/categoria */}
+            {colorVariables.length > 0 && (
+              <div className="space-y-2.5 rounded-xl border border-indigo-500/30 bg-indigo-500/6 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-indigo-300">
+                    Cores por Variável / Categoria
+                  </span>
+                  {selectedWidget.style.seriesColors &&
+                    Object.keys(selectedWidget.style.seriesColors).length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => updateStyle({ seriesColors: undefined })}
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-1.5 py-0.5 text-[10px] text-slate-300 hover:text-white"
+                      >
+                        <RotateCcw className="h-2.5 w-2.5" />
+                        Resetar
+                      </button>
+                    )}
+                </div>
+
+                <div className="max-h-52 space-y-1.5 overflow-y-auto pr-1">
+                  {colorVariables.map((varName, idx) => {
+                    const currentColor =
+                      selectedWidget.style.seriesColors?.[varName] ||
+                      theme.palette[idx % theme.palette.length];
+                    return (
+                      <div
+                        key={varName}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/80 px-2.5 py-1.5"
+                      >
+                        <span className="truncate text-xs text-slate-200" title={varName}>
+                          {varName}
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="font-mono text-[10px] text-slate-400">
+                            {currentColor}
+                          </span>
+                          <input
+                            type="color"
+                            value={currentColor}
+                            onChange={(e) => updateSeriesColor(varName, e.target.value)}
+                            className="h-6 w-8 cursor-pointer rounded border border-slate-700 bg-transparent"
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
               <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-200">
                 <Layout className="h-3.5 w-3.5 text-indigo-400" />
@@ -1058,16 +1499,16 @@ export const PropertiesPanel: React.FC<Props> = ({
                       }}
                     >
                       <div
-                        className="text-[11px] font-bold"
+                        className="truncate text-[11px] font-bold"
                         style={{ color: t.textColor }}
                       >
                         {t.name}
                       </div>
                       <div className="mt-1.5 flex gap-1">
-                        {t.palette.slice(0, 5).map((c) => (
+                        {t.palette.slice(0, 6).map((c) => (
                           <span
                             key={c}
-                            className="h-2.5 w-2.5 rounded-full"
+                            className="h-2.5 w-2.5 rounded-full border border-black/10"
                             style={{ backgroundColor: c }}
                           />
                         ))}

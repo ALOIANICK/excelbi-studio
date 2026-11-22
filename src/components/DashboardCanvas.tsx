@@ -1,5 +1,16 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Copy, GripHorizontal, Layers, Trash2 } from 'lucide-react';
+import {
+  BarChart3,
+  Calendar,
+  Copy,
+  Database,
+  Grid,
+  GripHorizontal,
+  Layers,
+  Sparkles,
+  Table2,
+  Trash2,
+} from 'lucide-react';
 import {
   ActiveFilter,
   BackgroundConfig,
@@ -7,6 +18,7 @@ import {
   DashboardPage,
   DashboardTheme,
   DashboardWidget,
+  WidgetType,
   WorkbookSheet,
 } from '../types/dashboard';
 import { applyFiltersToSheets } from '../engine/dataProcessor';
@@ -41,6 +53,9 @@ interface Props {
   onBringToFront: (id: string) => void;
   onChangeFilter: (widgetId: string, filter: ActiveFilter | null) => void;
   onCrossFilter: (cf: CrossFilter | null) => void;
+  onQuickAddWidget?: (type: WidgetType, preset?: 'dateRange') => void;
+  onOpenDataSources?: () => void;
+  onLoadDemoTemplate?: () => void;
 }
 
 const SHADOW_MAP: Record<string, string> = {
@@ -274,6 +289,9 @@ export const DashboardCanvas: React.FC<Props> = ({
   onBringToFront,
   onChangeFilter,
   onCrossFilter,
+  onQuickAddWidget,
+  onOpenDataSources,
+  onLoadDemoTemplate,
 }) => {
   const stageRef = useRef<HTMLDivElement>(null);
   const [guides, setGuides] = useState<GuideLine[]>([]);
@@ -453,6 +471,92 @@ export const DashboardCanvas: React.FC<Props> = ({
         className="relative mx-auto p-2"
         style={{ width: stageWidth, height: stageHeight }}
       >
+        {/* Layout padrão inicial limpo quando a página ainda não tem visuais */}
+        {page.widgets.length === 0 && editMode && (
+          <div className="absolute inset-0 flex items-center justify-center p-6">
+            <div
+              className="w-full max-w-xl rounded-3xl border p-8 text-center shadow-2xl backdrop-blur-xl"
+              style={{
+                backgroundColor: theme.surfaceColor,
+                borderColor: theme.surfaceBorder,
+                color: theme.textColor,
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div
+                className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-lg"
+                style={{
+                  background: `linear-gradient(135deg, ${theme.accentColor}, ${theme.palette[1] || '#009fe3'})`,
+                }}
+              >
+                <BarChart3 className="h-7 w-7" />
+              </div>
+
+              <h2 className="text-xl font-extrabold tracking-tight">
+                Comece seu Dashboard
+              </h2>
+              <p className="mt-1.5 text-xs leading-relaxed" style={{ color: theme.mutedTextColor }}>
+                {sheets.filter((s) => s.integrated).length} aba(s) conectada(s) pronta(s) para uso.
+                Escolha um visual abaixo ou use <strong>+ Novo Visual</strong> no topo.
+              </p>
+
+              <div className="mt-6 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                {[
+                  { label: 'Card KPI', type: 'kpi' as WidgetType, icon: Sparkles },
+                  { label: 'Gráfico Colunas', type: 'bar' as WidgetType, icon: BarChart3 },
+                  { label: 'Filtro de Data', type: 'slicer' as WidgetType, preset: 'dateRange' as const, icon: Calendar },
+                  { label: 'Matriz (Pivot)', type: 'matrix' as WidgetType, icon: Grid },
+                  { label: 'Tabela Dados', type: 'table' as WidgetType, icon: Table2 },
+                ].map((btn) => {
+                  const Icon = btn.icon;
+                  return (
+                    <button
+                      key={btn.label}
+                      type="button"
+                      onClick={() => onQuickAddWidget?.(btn.type, btn.preset)}
+                      className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border p-3.5 text-xs font-semibold transition hover:-translate-y-0.5 hover:shadow-md"
+                      style={{
+                        borderColor: theme.surfaceBorder,
+                        backgroundColor:
+                          theme.mode === 'dark' ? 'rgba(15, 23, 42, 0.55)' : 'rgba(241, 245, 249, 0.7)',
+                      }}
+                    >
+                      <Icon className="h-5 w-5" style={{ color: theme.accentColor }} />
+                      <span>{btn.label}</span>
+                    </button>
+                  );
+                })}
+
+                <button
+                  type="button"
+                  onClick={onOpenDataSources}
+                  className="flex flex-col items-center justify-center gap-1.5 rounded-2xl border p-3.5 text-xs font-semibold transition hover:-translate-y-0.5 hover:shadow-md"
+                  style={{
+                    borderColor: theme.surfaceBorder,
+                    backgroundColor:
+                      theme.mode === 'dark' ? 'rgba(15, 23, 42, 0.55)' : 'rgba(241, 245, 249, 0.7)',
+                  }}
+                >
+                  <Database className="h-5 w-5" style={{ color: theme.palette[2] || '#00a99d' }} />
+                  <span>Escolher Abas</span>
+                </button>
+              </div>
+
+              {onLoadDemoTemplate && (
+                <div className="mt-5 border-t pt-4" style={{ borderColor: theme.surfaceBorder }}>
+                  <button
+                    type="button"
+                    onClick={onLoadDemoTemplate}
+                    className="text-xs font-semibold underline-offset-4 hover:underline"
+                    style={{ color: theme.accentColor }}
+                  >
+                    Ou carregar o Dashboard de Demonstração Completo (3 páginas)
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
         {/* Smart Alignment Guide Lines (Power BI / Figma style) */}
         {guides.map((g, idx) =>
           g.orientation === 'v' ? (

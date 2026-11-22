@@ -71,6 +71,10 @@ export interface AnalyticsConfig {
   forecastPeriods: number;
   showAverageLine: boolean;
   showMedianLine: boolean;
+  targetMode?: 'none' | 'field' | 'fixed';
+  targetSheet?: string;
+  targetField?: string;
+  targetAggregation?: AggregationType;
   targetValue?: number;
   targetLabel?: string;
   showStdDevBand: boolean;
@@ -96,6 +100,7 @@ export interface WidgetStyle {
   stacked: boolean;
   padding: number;
   colorPalette?: string[];
+  seriesColors?: Record<string, string>;
 }
 
 export interface DashboardWidget {
@@ -126,10 +131,14 @@ export interface DashboardWidget {
   useExcelFormula?: boolean;
   excelFormula?: string;        // Ex: =SOMA(Vendas[Receita]) ou =SOMASES(...)
   comparisonFormula?: string;   // Ex: =SOMA(Vendas[Meta]) para variação %
+  kpiTargetMode?: 'none' | 'field' | 'fixed';
+  kpiTargetSheet?: string;
+  kpiTargetField?: string;
+  kpiTargetAggregation?: AggregationType;
   kpiTarget?: number;
   kpiPrefix?: string;
   kpiSuffix?: string;
-  kpiIcon?: string;
+  kpiIcon?: string;             // 'none' para não exibir ícone
   kpiSparklineField?: string;
 
   // Matriz (Pivot Table estilo Power BI)

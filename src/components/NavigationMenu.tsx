@@ -50,7 +50,10 @@ export const NavigationMenu: React.FC<Props> = ({
 
   if (navigation.style === 'hidden') return null;
 
-  const isLightMenu = theme.mode === 'light' && theme.id !== 'ocean-slate';
+  const isLightMenu =
+    theme.mode === 'light' &&
+    theme.id !== 'ocean-slate' &&
+    theme.id !== 'saint-gobain-light';
   const menuText = isLightMenu ? '#0f172a' : '#f8fafc';
   const menuMuted = isLightMenu ? '#64748b' : '#94a3b8';
 

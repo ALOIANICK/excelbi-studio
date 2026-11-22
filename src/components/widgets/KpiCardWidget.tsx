@@ -3,7 +3,12 @@ import {
   Activity,
   Award,
   BarChart3,
+  Briefcase,
+  CheckCircle2,
+  Clock,
   DollarSign,
+  Factory,
+  Package,
   Percent,
   ShoppingBag,
   Sparkles,
@@ -16,18 +21,67 @@ import { DashboardTheme, DashboardWidget, WorkbookSheet } from '../../types/dash
 import { aggregateValues, formatValue, toNumeric } from '../../engine/dataProcessor';
 import { evaluateExcelFormula } from '../../engine/formulaEngine';
 
-const ICONS: Record<string, React.FC<{ className?: string; style?: React.CSSProperties }>> = {
-  DollarSign,
-  TrendingUp,
-  Percent,
-  ShoppingBag,
-  Users,
-  Target,
-  Sparkles,
-  Activity,
-  BarChart3,
-  Award,
-};
+export const KPI_ICON_OPTIONS: {
+  id: string;
+  label: string;
+  Icon?: React.FC<{ className?: string; style?: React.CSSProperties }>;
+}[] = [
+  { id: 'none', label: 'Sem ícone' },
+  { id: 'DollarSign', label: 'Financeiro ($)', Icon: DollarSign },
+  { id: 'TrendingUp', label: 'Crescimento', Icon: TrendingUp },
+  { id: 'TrendingDown', label: 'Queda', Icon: TrendingDown },
+  { id: 'Percent', label: 'Percentual (%)', Icon: Percent },
+  { id: 'Target', label: 'Meta / Alvo', Icon: Target },
+  { id: 'ShoppingBag', label: 'Vendas', Icon: ShoppingBag },
+  { id: 'Users', label: 'Pessoas / Equipe', Icon: Users },
+  { id: 'BarChart3', label: 'Indicador', Icon: BarChart3 },
+  { id: 'Package', label: 'Estoque / Produto', Icon: Package },
+  { id: 'Factory', label: 'Indústria / Obra', Icon: Factory },
+  { id: 'Briefcase', label: 'Negócios', Icon: Briefcase },
+  { id: 'Award', label: 'Destaque / NPS', Icon: Award },
+  { id: 'CheckCircle2', label: 'Conclusão', Icon: CheckCircle2 },
+  { id: 'Clock', label: 'Prazo / Tempo', Icon: Clock },
+  { id: 'Activity', label: 'Performance', Icon: Activity },
+  { id: 'Sparkles', label: 'Analytics', Icon: Sparkles },
+];
+
+const ICON_MAP = Object.fromEntries(
+  KPI_ICON_OPTIONS.filter((o) => o.Icon).map((o) => [o.id, o.Icon!]),
+) as Record<string, React.FC<{ className?: string; style?: React.CSSProperties }>>;
+
+export function resolveWidgetTarget(
+  widget: DashboardWidget,
+  sheets: WorkbookSheet[],
+): number | null {
+  const mode =
+    widget.kpiTargetMode ??
+    (widget.kpiTargetField
+      ? 'field'
+      : widget.kpiTarget !== undefined
+        ? 'fixed'
+        : 'none');
+
+  if (mode === 'none') return null;
+
+  if (mode === 'field' && widget.kpiTargetField) {
+    const tSheet =
+      sheets.find((s) => s.name === (widget.kpiTargetSheet || widget.sheetName)) ??
+      sheets.find((s) => s.integrated) ??
+      sheets[0];
+    if (!tSheet || tSheet.rows.length === 0) return null;
+    const val = aggregateValues(
+      tSheet.rows.map((r) => r[widget.kpiTargetField!]),
+      widget.kpiTargetAggregation || 'avg',
+    );
+    return Number.isFinite(val) ? val : null;
+  }
+
+  if (mode === 'fixed' && widget.kpiTarget !== undefined && Number.isFinite(widget.kpiTarget)) {
+    return widget.kpiTarget;
+  }
+
+  return null;
+}
 
 interface Props {
   widget: DashboardWidget;
@@ -54,15 +108,20 @@ export const KpiCardWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
 
   const numericVal = typeof computed.value === 'number' ? computed.value : toNumeric(computed.value);
 
+  const resolvedTarget = useMemo(() => resolveWidgetTarget(widget, sheets), [widget, sheets]);
+
   const targetProgress = useMemo(() => {
-    if (!widget.kpiTarget || widget.kpiTarget === 0 || typeof computed.value !== 'number') return null;
-    const pct = (numericVal / widget.kpiTarget) * 100;
+    if (resolvedTarget === null || resolvedTarget === 0 || typeof computed.value !== 'number') {
+      return null;
+    }
+    const pct = (numericVal / resolvedTarget) * 100;
     return {
+      targetVal: resolvedTarget,
       pct,
       clamped: Math.min(100, Math.max(0, pct)),
       isPositive: pct >= 100,
     };
-  }, [widget.kpiTarget, numericVal, computed.value]);
+  }, [resolvedTarget, numericVal, computed.value]);
 
   const sparklinePath = useMemo(() => {
     if (!sheet || !widget.kpiSparklineField || sheet.rows.length < 2) return null;
@@ -81,7 +140,8 @@ export const KpiCardWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
   }, [sheet, widget.kpiSparklineField]);
 
   const accent = widget.style.accentColor || theme.accentColor;
-  const IconComp = ICONS[widget.kpiIcon || 'TrendingUp'] ?? TrendingUp;
+  const showIcon = widget.kpiIcon !== 'none';
+  const IconComp = showIcon ? ICON_MAP[widget.kpiIcon || 'TrendingUp'] ?? TrendingUp : null;
 
   return (
     <div className="flex h-full flex-col justify-between gap-1.5 select-none">
@@ -104,15 +164,17 @@ export const KpiCardWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
           )}
         </div>
 
-        <div
-          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
-          style={{
-            backgroundColor: `${accent}22`,
-            border: `1px solid ${accent}44`,
-          }}
-        >
-          <IconComp className="h-4 w-4" style={{ color: accent }} />
-        </div>
+        {IconComp && (
+          <div
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl"
+            style={{
+              backgroundColor: `${accent}22`,
+              border: `1px solid ${accent}44`,
+            }}
+          >
+            <IconComp className="h-4 w-4" style={{ color: accent }} />
+          </div>
+        )}
       </div>
 
       <div className="flex items-end justify-between gap-2">
@@ -126,7 +188,7 @@ export const KpiCardWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
                     backgroundColor: targetProgress.isPositive
                       ? 'rgba(16, 185, 129, 0.18)'
                       : 'rgba(245, 158, 11, 0.18)',
-                    color: targetProgress.isPositive ? '#34d399' : '#fbbf24',
+                    color: targetProgress.isPositive ? '#10b981' : '#f59e0b',
                   }}
                 >
                   {targetProgress.isPositive ? (
@@ -136,8 +198,8 @@ export const KpiCardWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
                   )}
                   {targetProgress.pct.toFixed(1)}%
                 </span>
-                <span className="truncate opacity-70" style={{ color: theme.mutedTextColor }}>
-                  Meta: {formatValue(widget.kpiTarget, widget.numberFormat)}
+                <span className="truncate opacity-75" style={{ color: theme.mutedTextColor }}>
+                  Ref: {formatValue(targetProgress.targetVal, widget.numberFormat)}
                 </span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-500/20">

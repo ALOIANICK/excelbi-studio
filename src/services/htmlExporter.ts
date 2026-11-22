@@ -398,6 +398,8 @@ function renderWidget(w, body, card){
   const {theme} = state;
   const rows = getFilteredRows(w.sheetName, w.id);
   const palette = (w.style.colorPalette && w.style.colorPalette.length) ? w.style.colorPalette : theme.palette;
+  const sColors = w.style.seriesColors || {};
+  const cFor = (k, idx) => sColors[k] || palette[idx % palette.length];
 
   if(w.type === 'text'){
     body.innerHTML = '<div style="text-align:'+(w.textAlign||'left')+';font-size:'+(w.textSize==='2xl'?'24px':w.textSize==='xl'?'20px':w.textSize==='lg'?'16px':'13px')+';font-weight:700">'+(w.textContent||w.title)+'</div>';
@@ -561,7 +563,7 @@ function renderWidget(w, body, card){
       color:palette,
       tooltip:{trigger:'item'},
       legend:{show:w.style.showLegend,bottom:0,textStyle:{color:theme.mutedTextColor}},
-      series:[{type:'pie',radius:w.type==='donut'?['45%','72%']:'70%',data:entries.map(e=>({name:e.label,value:e.value})),label:{color:theme.textColor}}]
+      series:[{type:'pie',radius:w.type==='donut'?['45%','72%']:'70%',data:entries.map((e,i)=>({name:e.label,value:e.value,itemStyle:{color:cFor(e.label,i)}})),label:{color:theme.textColor}}]
     });
   } else if(w.type === 'gauge'){
     const total = agg(rows.map(r=>r[w.valueField]), w.aggregation);
@@ -586,13 +588,15 @@ function renderWidget(w, body, card){
   } else {
     const isH = w.type === 'horizontalBar';
     const baseType = (w.type === 'line' || w.type === 'area') ? 'line' : 'bar';
+    const mainCol = cFor(w.valueField, 0);
     const series = [{
       name: w.valueField,
       type: baseType,
-      data: values,
+      data: values.map((v,i)=>({value:v, itemStyle:{color: sColors[labels[i]] || mainCol, borderRadius: baseType==='bar'?[6,6,0,0]:0}})),
       smooth: w.style.smoothLine,
       areaStyle: w.type === 'area' ? {opacity:0.25} : undefined,
-      itemStyle: {color: palette[0], borderRadius: baseType==='bar'?[6,6,0,0]:0}
+      lineStyle: baseType==='line' ? {color: mainCol} : undefined,
+      itemStyle: {color: mainCol}
     }];
     if(w.analytics && w.analytics.regressionType !== 'none' && !isH && values.length>=2){
       const reg = linearRegression(values.map((_,i)=>i+1), values);
