@@ -4,6 +4,7 @@ import {
   BarChart2,
   BarChart3,
   Calendar,
+  Check,
   Database,
   Download,
   Eye,
@@ -12,6 +13,7 @@ import {
   Gauge,
   Grid,
   LineChart,
+  Loader2,
   Lock,
   Maximize2,
   Minimize2,
@@ -19,6 +21,7 @@ import {
   Pencil,
   PieChart,
   Plus,
+  RefreshCw,
   ScatterChart,
   ShieldCheck,
   Sparkles,
@@ -36,6 +39,9 @@ interface Props {
   securityEnabled: boolean;
   activeFilterCount: number;
   isFullscreen: boolean;
+  saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
+  refreshingData?: boolean;
+  onRefreshData?: () => void;
   onChangeProjectName: (name: string) => void;
   onToggleEditMode: () => void;
   onToggleFullscreen: () => void;
@@ -84,6 +90,9 @@ export const TopToolbar: React.FC<Props> = ({
   securityEnabled,
   activeFilterCount,
   isFullscreen,
+  saveStatus = 'idle',
+  refreshingData = false,
+  onRefreshData,
   onChangeProjectName,
   onToggleEditMode,
   onToggleFullscreen,
@@ -127,6 +136,33 @@ export const TopToolbar: React.FC<Props> = ({
           />
           {excelConnected ? 'Conectado ao Excel' : 'Modo Studio / Preview'}
         </span>
+
+        {excelConnected && saveStatus !== 'idle' && (
+          <span
+            className={`hidden items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium xl:inline-flex ${
+              saveStatus === 'saving'
+                ? 'border-sky-500/35 bg-sky-500/10 text-sky-300'
+                : saveStatus === 'saved'
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                  : 'border-rose-500/35 bg-rose-500/10 text-rose-300'
+            }`}
+            title="Salvamento automático direto na pasta de trabalho do Excel"
+          >
+            {saveStatus === 'saving' ? (
+              <>
+                <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                Salvando...
+              </>
+            ) : saveStatus === 'saved' ? (
+              <>
+                <Check className="h-2.5 w-2.5" />
+                Salvo no Excel
+              </>
+            ) : (
+              'Erro ao salvar'
+            )}
+          </span>
+        )}
       </div>
 
       {/* Center/Right: Actions */}
@@ -187,6 +223,17 @@ export const TopToolbar: React.FC<Props> = ({
               </>
             )}
           </div>
+        )}
+
+        {excelConnected && onRefreshData && (
+          <button
+            onClick={onRefreshData}
+            disabled={refreshingData}
+            className="rounded-lg border border-slate-700/80 bg-slate-900 p-1.5 text-cyan-300 transition hover:border-cyan-400 hover:bg-slate-800 disabled:opacity-60"
+            title="Atualizar dados das tabelas do Excel agora (também atualiza automaticamente)"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshingData ? 'animate-spin' : ''}`} />
+          </button>
         )}
 
         <button

@@ -23,8 +23,19 @@ export interface LoadedWorkbookState {
 export type DialogBridgeMessage =
   | { type: 'DIALOG_READY' }
   | { type: 'REQUEST_SYNC' }
-  | { type: 'SAVE_WORKBOOK'; project: DashboardProject; encrypted?: EncryptedEnvelope }
+  | {
+      type: 'SAVE_WORKBOOK';
+      project: DashboardProject;
+      encrypted?: EncryptedEnvelope;
+      applyHiddenSheets?: boolean;
+    }
   | { type: 'TOGGLE_SHEETS'; sheetNames: string[]; hidden: boolean };
+
+let internalStateWriteUntil = 0;
+
+function markInternalStateWrite(): void {
+  internalStateWriteUntil = Date.now() + 900;
+}
 
 export type ParentToDialogMessage =
   | { type: 'EXCEL_SYNC_DATA'; sheets: WorkbookSheet[]; savedState: LoadedWorkbookState }
@@ -179,23 +190,38 @@ export async function readAllExcelSheets(): Promise<WorkbookSheet[]> {
 export async function saveProjectToExcelWorkbook(
   project: DashboardProject,
   encryptedState?: EncryptedEnvelope,
+  options?: { applyHiddenSheets?: boolean },
 ): Promise<void> {
+  const applyHiddenSheets = options?.applyHiddenSheets ?? false;
+
   if (!isExcelHost()) {
     if (isDialogBridgeMode()) {
-      sendMessageToExcelParent({ type: 'SAVE_WORKBOOK', project, encrypted: encryptedState });
+      sendMessageToExcelParent({
+        type: 'SAVE_WORKBOOK',
+        project: { ...project, sheets: project.sheets.map((s) => ({ ...s, rows: [] })) },
+        encrypted: encryptedState,
+        applyHiddenSheets,
+      });
       return;
     }
     return;
   }
+
+  const lightProject: DashboardProject = {
+    ...project,
+    sheets: project.sheets.map((s) => ({ ...s, rows: [] })),
+  };
 
   const serialized = JSON.stringify(
     encryptedState
       ? { encrypted: true, envelope: encryptedState, security: project.security }
       : {
           encrypted: false,
-          project: { ...project, sheets: project.sheets.map((s) => ({ ...s, rows: [] })) },
+          project: lightProject,
         },
   );
+
+  markInternalStateWrite();
 
   await window.Excel!.run(async (context) => {
     const sheets = context.workbook.worksheets;
@@ -218,7 +244,7 @@ export async function saveProjectToExcelWorkbook(
       stateSheet.getRangeByIndexes(0, 0, chunks.length, 1).values = chunks;
     }
 
-    if (project.security.enabled && project.security.hideBaseSheetsInExcel) {
+    if (applyHiddenSheets && project.security.enabled && project.security.hideBaseSheetsInExcel) {
       sheets.load('items/name');
       await context.sync();
       for (const ws of sheets.items) {
@@ -232,6 +258,89 @@ export async function saveProjectToExcelWorkbook(
 
     await context.sync();
   });
+
+  markInternalStateWrite();
+}
+
+/**
+ * Escuta alterações em tempo real nas células e abas do Excel (ignorando a aba interna _ExcelBI_State).
+ */
+export async function subscribeExcelDataChanges(
+  onDataChanged: () => void,
+): Promise<() => void> {
+  if (!isExcelHost()) return () => {};
+
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  let stateSheetId: string | null = null;
+  let disposed = false;
+
+  const scheduleNotify = () => {
+    if (disposed || Date.now() < internalStateWriteUntil) return;
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      if (!disposed && Date.now() >= internalStateWriteUntil) {
+        onDataChanged();
+      }
+    }, 550);
+  };
+
+  const handlers: OfficeExtension.EventHandlerResult<unknown>[] = [];
+
+  try {
+    await window.Excel!.run(async (context) => {
+      const worksheets = context.workbook.worksheets;
+      const stateSheet = worksheets.getItemOrNullObject(STATE_SHEET_NAME);
+      stateSheet.load('id,isNullObject');
+      await context.sync();
+
+      if (!stateSheet.isNullObject) {
+        stateSheetId = stateSheet.id;
+      }
+
+      const hChanged = worksheets.onChanged.add(async (event) => {
+        if (disposed || Date.now() < internalStateWriteUntil) return;
+        if (stateSheetId && event.worksheetId === stateSheetId) return;
+        scheduleNotify();
+      });
+      handlers.push(hChanged as OfficeExtension.EventHandlerResult<unknown>);
+
+      if (worksheets.onAdded) {
+        handlers.push(
+          worksheets.onAdded.add(async () => scheduleNotify()) as OfficeExtension.EventHandlerResult<unknown>,
+        );
+      }
+      if (worksheets.onDeleted) {
+        handlers.push(
+          worksheets.onDeleted.add(async () => scheduleNotify()) as OfficeExtension.EventHandlerResult<unknown>,
+        );
+      }
+      if (worksheets.onNameChanged) {
+        handlers.push(
+          worksheets.onNameChanged.add(async () => scheduleNotify()) as OfficeExtension.EventHandlerResult<unknown>,
+        );
+      }
+
+      await context.sync();
+    });
+  } catch {
+    // Versões antigas do Excel sem WorksheetCollection.onChanged continuam atualizando via foco da janela
+  }
+
+  return () => {
+    disposed = true;
+    if (debounceTimer) clearTimeout(debounceTimer);
+    if (handlers.length === 0 || !isExcelHost()) return;
+    window.Excel!.run(async (context) => {
+      for (const h of handlers) {
+        try {
+          h.remove();
+        } catch {
+          // ignore
+        }
+      }
+      await context.sync();
+    }).catch(() => {});
+  };
 }
 
 export async function toggleBaseSheetsVisibilityInExcel(
@@ -377,6 +486,7 @@ export function openFullscreenDialog(onCompleted?: () => void): void {
       }
 
       const dialog = asyncResult.value;
+      let stopExcelWatcher: (() => void) | null = null;
 
       const sendToChild = (payload: ParentToDialogMessage) => {
         try {
@@ -401,6 +511,20 @@ export function openFullscreenDialog(onCompleted?: () => void): void {
         }
       };
 
+      // Atualiza o Dialog automaticamente sempre que qualquer célula for editada no Excel!
+      subscribeExcelDataChanges(async () => {
+        try {
+          const sheets = await readAllExcelSheets();
+          sendToChild({ type: 'EXCEL_SHEETS_ONLY', sheets });
+        } catch {
+          // ignore transient edit errors
+        }
+      })
+        .then((unsub) => {
+          stopExcelWatcher = unsub;
+        })
+        .catch(() => {});
+
       dialog.addEventHandler(
         window.Office!.EventType.DialogMessageReceived,
         async (arg: { message: string } | { error: number }) => {
@@ -413,7 +537,9 @@ export function openFullscreenDialog(onCompleted?: () => void): void {
               const sheets = await readAllExcelSheets();
               sendToChild({ type: 'EXCEL_SHEETS_ONLY', sheets });
             } else if (msg.type === 'SAVE_WORKBOOK') {
-              await saveProjectToExcelWorkbook(msg.project, msg.encrypted);
+              await saveProjectToExcelWorkbook(msg.project, msg.encrypted, {
+                applyHiddenSheets: msg.applyHiddenSheets ?? false,
+              });
               sendToChild({ type: 'SAVE_RESULT', ok: true });
             } else if (msg.type === 'TOGGLE_SHEETS') {
               await toggleBaseSheetsVisibilityInExcel(msg.sheetNames, msg.hidden);
@@ -429,6 +555,7 @@ export function openFullscreenDialog(onCompleted?: () => void): void {
       );
 
       dialog.addEventHandler(window.Office!.EventType.DialogEventReceived, () => {
+        stopExcelWatcher?.();
         onCompleted?.();
       });
     },

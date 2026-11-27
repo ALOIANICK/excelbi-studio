@@ -246,11 +246,18 @@ export const ExportModal: React.FC<Props> = ({
                 runAction(
                   'save-excel',
                   async () => {
+                    const lightProject: DashboardProject = {
+                      ...project,
+                      sheets: project.sheets.map((s) => ({ ...s, rows: [] })),
+                    };
                     const encrypted =
                       project.security.enabled && effectivePassword
-                        ? await encryptJsonPayload(project, effectivePassword)
+                        ? await encryptJsonPayload(lightProject, effectivePassword)
                         : undefined;
-                    await saveProjectToExcelWorkbook(project, encrypted);
+                    await saveProjectToExcelWorkbook(lightProject, encrypted, {
+                      applyHiddenSheets:
+                        project.security.enabled && project.security.hideBaseSheetsInExcel,
+                    });
                   },
                   '✅ Dashboard salvo diretamente nesta pasta de trabalho do Excel!',
                 )

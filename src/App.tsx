@@ -23,6 +23,7 @@ import {
   saveProjectToExcelWorkbook,
   sendMessageToExcelParent,
   subscribeDialogParentMessages,
+  subscribeExcelDataChanges,
   toggleBaseSheetsVisibilityInExcel,
 } from './services/excelBridge';
 import {
@@ -40,6 +41,29 @@ import { SecurityModal } from './components/SecurityModal';
 import { ExportModal } from './components/ExportModal';
 import { LockScreen } from './components/LockScreen';
 
+function getProjectLayoutSignature(p: DashboardProject): string {
+  return JSON.stringify({
+    name: p.name,
+    themeId: p.themeId,
+    customBackground: p.customBackground,
+    navigation: p.navigation,
+    security: p.security,
+    activePageId: p.activePageId,
+    pages: p.pages,
+    sheetsMeta: p.sheets.map((s) => ({ name: s.name, integrated: s.integrated })),
+  });
+}
+
+function mergeLiveSheetsPreservingSelection(
+  prevSheets: WorkbookSheet[],
+  liveSheets: WorkbookSheet[],
+): WorkbookSheet[] {
+  return liveSheets.map((ls) => {
+    const existing = prevSheets.find((p) => p.name === ls.name);
+    return existing ? { ...ls, integrated: existing.integrated } : ls;
+  });
+}
+
 export default function App() {
   // No Excel (Taskpane ou Dialog), começa SEM bases falsas — aguarda exclusivamente as abas reais do arquivo aberto!
   const [project, setProject] = useState<DashboardProject>(() =>
@@ -51,6 +75,9 @@ export default function App() {
   const [excelConnected, setExcelConnected] = useState(false);
   const [dialogBridgeMode, setDialogBridgeMode] = useState(false);
   const [syncingExcel, setSyncingExcel] = useState<boolean>(() => isLikelyOfficeEnvironment());
+  const [workbookReady, setWorkbookReady] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const [refreshingData, setRefreshingData] = useState(false);
   const [editMode, setEditMode] = useState(true);
   const [zenFullscreen, setZenFullscreen] = useState(false);
   const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null);
@@ -58,6 +85,10 @@ export default function App() {
   const [activeFilters, setActiveFilters] = useState<ActiveFilter[]>([]);
   const [crossFilter, setCrossFilter] = useState<CrossFilter | null>(null);
   const syncResolverRef = useRef<((sheets: WorkbookSheet[]) => void) | null>(null);
+  const lastSavedSigRef = useRef<string>('');
+  const lastRefreshAtRef = useRef<number>(0);
+  const projectRef = useRef<DashboardProject>(project);
+  projectRef.current = project;
 
   const initialView = useMemo(() => {
     const params = new URLSearchParams(window.location.search);
@@ -103,25 +134,30 @@ export default function App() {
 
       if (savedState.found && savedState.project) {
         const savedProj = savedState.project;
-        const mergedSheets = liveSheets.map((ls) => {
-          const prevMeta = savedProj.sheets?.find((s) => s.name === ls.name);
-          return prevMeta ? { ...ls, integrated: prevMeta.integrated } : ls;
-        });
-        setProject({
+        const mergedSheets = mergeLiveSheetsPreservingSelection(
+          savedProj.sheets ?? [],
+          liveSheets,
+        );
+        const restored: DashboardProject = {
           ...savedProj,
           sheets: mergedSheets,
-        });
+        };
+        lastSavedSigRef.current = getProjectLayoutSignature(restored);
+        setProject(restored);
+        setWorkbookReady(true);
+        setSaveStatus('saved');
         setLocked(Boolean(savedProj.security?.enabled && savedProj.security.passwordVerifier));
         return;
       }
 
       // Arquivo Excel novo: abre layout padrão limpo (Saint-Gobain Dark), SEM senha e SOMENTE com as abas reais deste arquivo!
-      setProject(
-        createStarterProject(liveSheets, {
-          allowSampleFallback: false,
-          themeId: 'saint-gobain-dark',
-        }),
-      );
+      const fresh = createStarterProject(liveSheets, {
+        allowSampleFallback: false,
+        themeId: 'saint-gobain-dark',
+      });
+      lastSavedSigRef.current = getProjectLayoutSignature(fresh);
+      setProject(fresh);
+      setWorkbookReady(true);
       setLocked(false);
     },
     [],
@@ -186,13 +222,20 @@ export default function App() {
             applyExcelWorkbookPayload(msg.sheets, msg.savedState);
           } else if (msg.type === 'EXCEL_SHEETS_ONLY') {
             setSyncingExcel(false);
-            setProject((prev) => ({ ...prev, sheets: msg.sheets }));
+            setRefreshingData(false);
+            setProject((prev) => ({
+              ...prev,
+              sheets: mergeLiveSheetsPreservingSelection(prev.sheets, msg.sheets),
+            }));
             if (syncResolverRef.current) {
               syncResolverRef.current(msg.sheets);
               syncResolverRef.current = null;
             }
+          } else if (msg.type === 'SAVE_RESULT') {
+            setSaveStatus(msg.ok ? 'saved' : 'error');
           } else if (msg.type === 'EXCEL_ERROR') {
             setSyncingExcel(false);
+            setRefreshingData(false);
           }
         });
 
@@ -240,21 +283,134 @@ export default function App() {
 
   // Sincronização manual sob demanda (funciona tanto no Taskpane quanto no Dialog Bridge)
   const handleSyncExcelSheets = useCallback(async (): Promise<WorkbookSheet[]> => {
-    if (dialogBridgeMode) {
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          syncResolverRef.current = null;
-          reject(new Error('Tempo limite ao sincronizar com o Excel.'));
-        }, 8000);
-        syncResolverRef.current = (sheets) => {
-          clearTimeout(timer);
-          resolve(sheets);
-        };
-        sendMessageToExcelParent({ type: 'REQUEST_SYNC' });
-      });
+    setRefreshingData(true);
+    try {
+      let liveSheets: WorkbookSheet[];
+      if (dialogBridgeMode) {
+        liveSheets = await new Promise<WorkbookSheet[]>((resolve, reject) => {
+          const timer = setTimeout(() => {
+            syncResolverRef.current = null;
+            reject(new Error('Tempo limite ao sincronizar com o Excel.'));
+          }, 8000);
+          syncResolverRef.current = (sheets) => {
+            clearTimeout(timer);
+            resolve(sheets);
+          };
+          sendMessageToExcelParent({ type: 'REQUEST_SYNC' });
+        });
+      } else {
+        liveSheets = await readAllExcelSheets();
+      }
+      lastRefreshAtRef.current = Date.now();
+      setProject((prev) => ({
+        ...prev,
+        sheets: mergeLiveSheetsPreservingSelection(prev.sheets, liveSheets),
+      }));
+      return liveSheets;
+    } finally {
+      setRefreshingData(false);
     }
-    return readAllExcelSheets();
   }, [dialogBridgeMode]);
+
+  // 1) AUTO-SAVE direto na aba oculta _ExcelBI_State do arquivo Excel aberto!
+  const persistProjectNow = useCallback(
+    async (projToSave: DashboardProject, applyHiddenSheets = false) => {
+      if (!excelConnected || locked || !workbookReady) return;
+      const sig = getProjectLayoutSignature(projToSave);
+      if (sig === lastSavedSigRef.current && !applyHiddenSheets) return;
+
+      setSaveStatus('saving');
+      try {
+        const lightProject: DashboardProject = {
+          ...projToSave,
+          sheets: projToSave.sheets.map((s) => ({ ...s, rows: [] })),
+        };
+        const encrypted =
+          projToSave.security.enabled && sessionPassword
+            ? await encryptJsonPayload(lightProject, sessionPassword)
+            : undefined;
+        await saveProjectToExcelWorkbook(lightProject, encrypted, { applyHiddenSheets });
+        lastSavedSigRef.current = sig;
+        if (!dialogBridgeMode) {
+          setSaveStatus('saved');
+        }
+      } catch {
+        setSaveStatus('error');
+      }
+    },
+    [excelConnected, locked, workbookReady, sessionPassword, dialogBridgeMode],
+  );
+
+  // Debounce de 800ms para salvar automaticamente qualquer alteração no Dashboard
+  useEffect(() => {
+    if (!excelConnected || locked || !workbookReady) return;
+    const sig = getProjectLayoutSignature(project);
+    if (sig === lastSavedSigRef.current) return;
+
+    const timer = setTimeout(() => {
+      persistProjectNow(project, false);
+    }, 800);
+
+    return () => clearTimeout(timer);
+  }, [project, excelConnected, locked, workbookReady, persistProjectNow]);
+
+  // Salva imediatamente ao sair do foco / fechar o painel ou janela para não perder nada!
+  useEffect(() => {
+    if (!excelConnected || locked || !workbookReady) return;
+
+    const flushSave = () => {
+      const current = projectRef.current;
+      const sig = getProjectLayoutSignature(current);
+      if (sig !== lastSavedSigRef.current) {
+        persistProjectNow(current, false);
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushSave();
+      }
+    };
+
+    window.addEventListener('beforeunload', flushSave);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('beforeunload', flushSave);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [excelConnected, locked, workbookReady, persistProjectNow]);
+
+  // 2) ATUALIZAÇÃO AUTOMÁTICA DOS DADOS em tempo real quando qualquer célula/aba mudar no Excel
+  useEffect(() => {
+    if (!excelConnected || locked) return;
+
+    let stopWatcher: (() => void) | null = null;
+    if (!dialogBridgeMode) {
+      subscribeExcelDataChanges(() => {
+        handleSyncExcelSheets().catch(() => {});
+      })
+        .then((unsub) => {
+          stopWatcher = unsub;
+        })
+        .catch(() => {});
+    }
+
+    // Ao clicar de volta no Dashboard depois de editar a planilha no Excel, atualiza os dados automaticamente!
+    const refreshOnReturn = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (Date.now() - lastRefreshAtRef.current < 1500) return;
+      handleSyncExcelSheets().catch(() => {});
+    };
+
+    window.addEventListener('focus', refreshOnReturn);
+    document.addEventListener('visibilitychange', refreshOnReturn);
+
+    return () => {
+      stopWatcher?.();
+      window.removeEventListener('focus', refreshOnReturn);
+      document.removeEventListener('visibilitychange', refreshOnReturn);
+    };
+  }, [excelConnected, dialogBridgeMode, locked, handleSyncExcelSheets]);
 
   const theme = useMemo(() => getThemeById(project.themeId), [project.themeId]);
   const activePage = useMemo(
@@ -519,17 +675,19 @@ export default function App() {
     }
     if (excelConnected) {
       try {
+        const lightProject: DashboardProject = {
+          ...updatedProject,
+          sheets: updatedProject.sheets.map((s) => ({ ...s, rows: [] })),
+        };
         const encrypted =
           nextSec.enabled && activePwd
-            ? await encryptJsonPayload(updatedProject, activePwd)
+            ? await encryptJsonPayload(lightProject, activePwd)
             : undefined;
-        await saveProjectToExcelWorkbook(updatedProject, encrypted);
-        if (nextSec.enabled && nextSec.hideBaseSheetsInExcel) {
-          await toggleBaseSheetsVisibilityInExcel(
-            integratedSheets.map((s) => s.name),
-            true,
-          );
-        }
+        await saveProjectToExcelWorkbook(lightProject, encrypted, {
+          applyHiddenSheets: nextSec.enabled && nextSec.hideBaseSheetsInExcel,
+        });
+        lastSavedSigRef.current = getProjectLayoutSignature(updatedProject);
+        setSaveStatus('saved');
       } catch {
         // ignore if workbook is read-only or single sheet
       }
@@ -544,17 +702,20 @@ export default function App() {
       );
       const mergedSheets =
         pendingEncrypted.liveSheets.length > 0
-          ? pendingEncrypted.liveSheets.map((ls) => {
-              const prevMeta = decryptedProj.sheets?.find((s) => s.name === ls.name);
-              return prevMeta ? { ...ls, integrated: prevMeta.integrated } : ls;
-            })
+          ? mergeLiveSheetsPreservingSelection(
+              decryptedProj.sheets ?? [],
+              pendingEncrypted.liveSheets,
+            )
           : decryptedProj.sheets;
 
-      setProject({
+      const unlockedProj: DashboardProject = {
         ...decryptedProj,
         sheets: mergedSheets,
-      });
+      };
+      lastSavedSigRef.current = getProjectLayoutSignature(unlockedProj);
+      setProject(unlockedProj);
       setPendingEncrypted(null);
+      setWorkbookReady(true);
     }
 
     setSessionPassword(pwd);
@@ -642,6 +803,11 @@ export default function App() {
           securityEnabled={project.security.enabled}
           activeFilterCount={activeFilterCount}
           isFullscreen={zenFullscreen}
+          saveStatus={saveStatus}
+          refreshingData={refreshingData}
+          onRefreshData={() => {
+            handleSyncExcelSheets().catch(() => {});
+          }}
           onChangeProjectName={(name) => updateProject({ name })}
           onToggleEditMode={() => {
             setEditMode((v) => !v);
@@ -659,7 +825,22 @@ export default function App() {
             setCrossFilter(null);
           }}
           onExpandFullscreen={
-            excelConnected && !dialogBridgeMode ? () => openFullscreenDialog() : undefined
+            excelConnected && !dialogBridgeMode
+              ? () =>
+                  openFullscreenDialog(async () => {
+                    try {
+                      const [liveSheets, savedState] = await Promise.all([
+                        readAllExcelSheets().catch(() => [] as WorkbookSheet[]),
+                        loadProjectFromExcelWorkbook().catch(
+                          (): LoadedWorkbookState => ({ found: false }),
+                        ),
+                      ]);
+                      applyExcelWorkbookPayload(liveSheets, savedState);
+                    } catch {
+                      // ignore
+                    }
+                  })
+              : undefined
           }
         />
       )}
