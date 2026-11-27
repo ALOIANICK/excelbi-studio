@@ -14,12 +14,15 @@ import {
 import { createInitialProject, createStarterProject } from './data/sampleWorkbook';
 import { getThemeById } from './engine/themes';
 import {
+  clearLocalWorkbookCache,
+  computeWorkbookFileKey,
   initOfficeReady,
   isLikelyOfficeEnvironment,
   LoadedWorkbookState,
   loadProjectFromExcelWorkbook,
   openFullscreenDialog,
   readAllExcelSheets,
+  saveLocalWorkbookCache,
   saveProjectToExcelWorkbook,
   sendMessageToExcelParent,
   subscribeDialogParentMessages,
@@ -87,6 +90,7 @@ export default function App() {
   const syncResolverRef = useRef<((sheets: WorkbookSheet[]) => void) | null>(null);
   const lastSavedSigRef = useRef<string>('');
   const lastRefreshAtRef = useRef<number>(0);
+  const workbookFileKeyRef = useRef<string>('');
   const projectRef = useRef<DashboardProject>(project);
   projectRef.current = project;
 
@@ -110,8 +114,11 @@ export default function App() {
 
   // Aplica dados reais vindos do arquivo Excel aberto (seja direto no Taskpane ou via Dialog Bridge)
   const applyExcelWorkbookPayload = useCallback(
-    (liveSheets: WorkbookSheet[], savedState: LoadedWorkbookState) => {
+    (liveSheets: WorkbookSheet[], savedState: LoadedWorkbookState, incomingFileKey?: string) => {
       setSyncingExcel(false);
+      const effectiveKey =
+        incomingFileKey || savedState.fileKey || computeWorkbookFileKey(liveSheets);
+      workbookFileKeyRef.current = effectiveKey;
 
       if (savedState.found && savedState.encrypted && savedState.envelope) {
         const sec: SecurityConfig = savedState.security ?? {
@@ -219,7 +226,7 @@ export default function App() {
         subscribeDialogParentMessages((msg) => {
           if (!mounted) return;
           if (msg.type === 'EXCEL_SYNC_DATA') {
-            applyExcelWorkbookPayload(msg.sheets, msg.savedState);
+            applyExcelWorkbookPayload(msg.sheets, msg.savedState, msg.fileKey);
           } else if (msg.type === 'EXCEL_SHEETS_ONLY') {
             setSyncingExcel(false);
             setRefreshingData(false);
@@ -252,12 +259,13 @@ export default function App() {
         setExcelConnected(true);
         setSyncingExcel(true);
         try {
-          const [liveSheets, savedState] = await Promise.all([
-            readAllExcelSheets().catch(() => [] as WorkbookSheet[]),
-            loadProjectFromExcelWorkbook().catch((): LoadedWorkbookState => ({ found: false })),
-          ]);
+          const liveSheets = await readAllExcelSheets().catch(() => [] as WorkbookSheet[]);
+          const fileKey = computeWorkbookFileKey(liveSheets);
+          const savedState = await loadProjectFromExcelWorkbook(fileKey).catch(
+            (): LoadedWorkbookState => ({ found: false, fileKey }),
+          );
           if (!mounted) return;
-          applyExcelWorkbookPayload(liveSheets, savedState);
+          applyExcelWorkbookPayload(liveSheets, savedState, fileKey);
         } catch {
           if (mounted) setSyncingExcel(false);
         }
@@ -312,7 +320,7 @@ export default function App() {
     }
   }, [dialogBridgeMode]);
 
-  // 1) AUTO-SAVE direto na aba oculta _ExcelBI_State do arquivo Excel aberto!
+  // 1) AUTO-SAVE direto no arquivo Excel aberto (Office settings + workbook.settings + cache por arquivo)!
   const persistProjectNow = useCallback(
     async (projToSave: DashboardProject, applyHiddenSheets = false) => {
       if (!excelConnected || locked || !workbookReady) return;
@@ -325,11 +333,16 @@ export default function App() {
           ...projToSave,
           sheets: projToSave.sheets.map((s) => ({ ...s, rows: [] })),
         };
+        const fileKey =
+          workbookFileKeyRef.current || computeWorkbookFileKey(projToSave.sheets);
         const encrypted =
           projToSave.security.enabled && sessionPassword
             ? await encryptJsonPayload(lightProject, sessionPassword)
             : undefined;
-        await saveProjectToExcelWorkbook(lightProject, encrypted, { applyHiddenSheets });
+        await saveProjectToExcelWorkbook(lightProject, encrypted, {
+          applyHiddenSheets,
+          fileKey,
+        });
         lastSavedSigRef.current = sig;
         if (!dialogBridgeMode) {
           setSaveStatus('saved');
@@ -341,7 +354,7 @@ export default function App() {
     [excelConnected, locked, workbookReady, sessionPassword, dialogBridgeMode],
   );
 
-  // Debounce de 800ms para salvar automaticamente qualquer alteração no Dashboard
+  // Debounce rápido (300ms) para salvar automaticamente qualquer alteração no Dashboard
   useEffect(() => {
     if (!excelConnected || locked || !workbookReady) return;
     const sig = getProjectLayoutSignature(project);
@@ -349,36 +362,61 @@ export default function App() {
 
     const timer = setTimeout(() => {
       persistProjectNow(project, false);
-    }, 800);
+    }, 300);
 
     return () => clearTimeout(timer);
   }, [project, excelConnected, locked, workbookReady, persistProjectNow]);
 
-  // Salva imediatamente ao sair do foco / fechar o painel ou janela para não perder nada!
+  // Salva sincronamente no cache do arquivo + envia mensagem ao Excel ao fechar janela/sair do foco!
   useEffect(() => {
     if (!excelConnected || locked || !workbookReady) return;
 
-    const flushSave = () => {
+    const flushSaveSync = () => {
       const current = projectRef.current;
       const sig = getProjectLayoutSignature(current);
-      if (sig !== lastSavedSigRef.current) {
-        persistProjectNow(current, false);
+      if (sig === lastSavedSigRef.current) return;
+
+      const lightProject: DashboardProject = {
+        ...current,
+        sheets: current.sheets.map((s) => ({ ...s, rows: [] })),
+      };
+      const fileKey = workbookFileKeyRef.current || computeWorkbookFileKey(current.sheets);
+
+      // Se não estiver criptografado, grava sincronamente em 0ms antes da janela fechar
+      if (!current.security.enabled) {
+        saveLocalWorkbookCache(
+          fileKey,
+          JSON.stringify({ encrypted: false, project: lightProject }),
+        );
+        if (dialogBridgeMode) {
+          sendMessageToExcelParent({
+            type: 'SAVE_WORKBOOK',
+            project: lightProject,
+            applyHiddenSheets: false,
+            fileKey,
+          });
+          lastSavedSigRef.current = sig;
+          return;
+        }
       }
+      persistProjectNow(current, false);
     };
 
     const onVisibilityChange = () => {
       if (document.visibilityState === 'hidden') {
-        flushSave();
+        flushSaveSync();
       }
     };
 
-    window.addEventListener('beforeunload', flushSave);
+    window.addEventListener('beforeunload', flushSaveSync);
+    window.addEventListener('pagehide', flushSaveSync);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
-      window.removeEventListener('beforeunload', flushSave);
+      window.removeEventListener('beforeunload', flushSaveSync);
+      window.removeEventListener('pagehide', flushSaveSync);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [excelConnected, locked, workbookReady, persistProjectNow]);
+  }, [excelConnected, dialogBridgeMode, locked, workbookReady, persistProjectNow]);
 
   // 2) ATUALIZAÇÃO AUTOMÁTICA DOS DADOS em tempo real quando qualquer célula/aba mudar no Excel
   useEffect(() => {
@@ -598,6 +636,9 @@ export default function App() {
   );
 
   const handleResetToStarter = useCallback(() => {
+    if (workbookFileKeyRef.current) {
+      clearLocalWorkbookCache(workbookFileKeyRef.current);
+    }
     setProject((prev) =>
       createStarterProject(prev.sheets, {
         allowSampleFallback: false,
@@ -836,13 +877,14 @@ export default function App() {
               ? () =>
                   openFullscreenDialog(async () => {
                     try {
-                      const [liveSheets, savedState] = await Promise.all([
-                        readAllExcelSheets().catch(() => [] as WorkbookSheet[]),
-                        loadProjectFromExcelWorkbook().catch(
-                          (): LoadedWorkbookState => ({ found: false }),
-                        ),
-                      ]);
-                      applyExcelWorkbookPayload(liveSheets, savedState);
+                      const liveSheets = await readAllExcelSheets().catch(
+                        () => [] as WorkbookSheet[],
+                      );
+                      const fileKey = computeWorkbookFileKey(liveSheets);
+                      const savedState = await loadProjectFromExcelWorkbook(fileKey).catch(
+                        (): LoadedWorkbookState => ({ found: false, fileKey }),
+                      );
+                      applyExcelWorkbookPayload(liveSheets, savedState, fileKey);
                     } catch {
                       // ignore
                     }

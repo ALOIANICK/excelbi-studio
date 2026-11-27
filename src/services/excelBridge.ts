@@ -19,6 +19,7 @@ export interface LoadedWorkbookState {
   envelope?: EncryptedEnvelope;
   security?: SecurityConfig;
   project?: DashboardProject;
+  fileKey?: string;
 }
 
 export type DialogBridgeMessage =
@@ -29,8 +30,20 @@ export type DialogBridgeMessage =
       project: DashboardProject;
       encrypted?: EncryptedEnvelope;
       applyHiddenSheets?: boolean;
+      fileKey?: string;
     }
   | { type: 'TOGGLE_SHEETS'; sheetNames: string[]; hidden: boolean };
+
+export type ParentToDialogMessage =
+  | {
+      type: 'EXCEL_SYNC_DATA';
+      sheets: WorkbookSheet[];
+      savedState: LoadedWorkbookState;
+      fileKey: string;
+    }
+  | { type: 'EXCEL_SHEETS_ONLY'; sheets: WorkbookSheet[] }
+  | { type: 'EXCEL_ERROR'; message: string }
+  | { type: 'SAVE_RESULT'; ok: boolean; message?: string };
 
 let internalStateWriteUntil = 0;
 
@@ -38,11 +51,84 @@ function markInternalStateWrite(): void {
   internalStateWriteUntil = Date.now() + 900;
 }
 
-export type ParentToDialogMessage =
-  | { type: 'EXCEL_SYNC_DATA'; sheets: WorkbookSheet[]; savedState: LoadedWorkbookState }
-  | { type: 'EXCEL_SHEETS_ONLY'; sheets: WorkbookSheet[] }
-  | { type: 'EXCEL_ERROR'; message: string }
-  | { type: 'SAVE_RESULT'; ok: boolean; message?: string };
+const FILE_CACHE_PREFIX = 'excelbi-workbook-state-v2::';
+
+/**
+ * Gera uma chave única POR ARQUIVO Excel (nunca mistura um arquivo com outro!).
+ * Usa o caminho/URL do documento no Excel; se o arquivo ainda não foi salvo em disco,
+ * usa assinatura das abas + colunas daquela pasta de trabalho.
+ */
+export function computeWorkbookFileKey(sheets: WorkbookSheet[]): string {
+  try {
+    const docUrl = window.Office?.context?.document?.url;
+    if (docUrl && docUrl.trim()) {
+      return `url:${docUrl.trim().toLowerCase()}`;
+    }
+  } catch {
+    // ignore
+  }
+  const sheetSig = sheets
+    .map((s) => `${s.name}:${s.columns.map((c) => c.name).join(',')}`)
+    .sort()
+    .join('|');
+  return sheetSig ? `unsaved:${sheetSig}` : 'unsaved:empty';
+}
+
+export function saveLocalWorkbookCache(fileKey: string, serialized: string): void {
+  if (!fileKey || fileKey === 'unsaved:empty') return;
+  try {
+    localStorage.setItem(FILE_CACHE_PREFIX + fileKey, serialized);
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function loadLocalWorkbookCache(fileKey: string): string | null {
+  if (!fileKey || fileKey === 'unsaved:empty') return null;
+  try {
+    return localStorage.getItem(FILE_CACHE_PREFIX + fileKey);
+  } catch {
+    return null;
+  }
+}
+
+export function clearLocalWorkbookCache(fileKey: string): void {
+  if (!fileKey) return;
+  try {
+    localStorage.removeItem(FILE_CACHE_PREFIX + fileKey);
+  } catch {
+    // ignore
+  }
+}
+
+function saveToOfficeDocumentSettings(serialized: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    try {
+      const settings = window.Office?.context?.document?.settings;
+      if (!settings) {
+        resolve(false);
+        return;
+      }
+      settings.set(WORKBOOK_SETTING_KEY, serialized);
+      settings.saveAsync((res) => {
+        resolve(res.status === window.Office!.AsyncResultStatus.Succeeded);
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
+function loadFromOfficeDocumentSettings(): string | null {
+  try {
+    const settings = window.Office?.context?.document?.settings;
+    if (!settings) return null;
+    const val = settings.get(WORKBOOK_SETTING_KEY);
+    return typeof val === 'string' && val.trim() ? val : null;
+  } catch {
+    return null;
+  }
+}
 
 export function isDialogBridgeMode(): boolean {
   if (typeof window === 'undefined') return false;
@@ -191,23 +277,9 @@ export async function readAllExcelSheets(): Promise<WorkbookSheet[]> {
 export async function saveProjectToExcelWorkbook(
   project: DashboardProject,
   encryptedState?: EncryptedEnvelope,
-  options?: { applyHiddenSheets?: boolean },
+  options?: { applyHiddenSheets?: boolean; fileKey?: string },
 ): Promise<void> {
   const applyHiddenSheets = options?.applyHiddenSheets ?? false;
-
-  if (!isExcelHost()) {
-    if (isDialogBridgeMode()) {
-      sendMessageToExcelParent({
-        type: 'SAVE_WORKBOOK',
-        project: { ...project, sheets: project.sheets.map((s) => ({ ...s, rows: [] })) },
-        encrypted: encryptedState,
-        applyHiddenSheets,
-      });
-      return;
-    }
-    return;
-  }
-
   const lightProject: DashboardProject = {
     ...project,
     sheets: project.sheets.map((s) => ({ ...s, rows: [] })),
@@ -222,74 +294,121 @@ export async function saveProjectToExcelWorkbook(
         },
   );
 
+  // Camada 0 (Instantânea & síncrona, isolada por arquivo): garante 0ms de perda ao fechar a janela!
+  const effectiveKey = options?.fileKey || computeWorkbookFileKey(project.sheets);
+  saveLocalWorkbookCache(effectiveKey, serialized);
+
+  if (!isExcelHost()) {
+    if (isDialogBridgeMode()) {
+      sendMessageToExcelParent({
+        type: 'SAVE_WORKBOOK',
+        project: lightProject,
+        encrypted: encryptedState,
+        applyHiddenSheets,
+        fileKey: effectiveKey,
+      });
+      return;
+    }
+    return;
+  }
+
   markInternalStateWrite();
 
-  await window.Excel!.run(async (context) => {
-    // 1. Gravação primária nativa em workbook.settings (invisível, rápida e não cria aba!)
-    let savedInSettings = false;
+  let savedInExcel = false;
+  let lastErr: unknown = null;
+
+  // Camada 1 (Mais compatível em TODOS os Excel): Office.context.document.settings (grava direto no .xlsx!)
+  try {
+    const ok = await saveToOfficeDocumentSettings(serialized);
+    if (ok) savedInExcel = true;
+  } catch (err) {
+    lastErr = err;
+  }
+
+  // Camada 2 (Excel.run isolado): context.workbook.settings (grava direto no .xlsx!)
+  if (!savedInExcel) {
     try {
-      if (context.workbook.settings && serialized.length < 1_500_000) {
-        context.workbook.settings.add(WORKBOOK_SETTING_KEY, serialized);
-        await context.sync();
-        savedInSettings = true;
-      }
-    } catch {
-      savedInSettings = false;
-    }
-
-    // 2. Gravação em aba VeryHidden _ExcelBI_State (fallback e compatibilidade)
-    //    Só tenta se workbook.settings não funcionou ou se precisar aplicar hideBaseSheetsInExcel
-    if (!savedInSettings) {
-      const sheets = context.workbook.worksheets;
-      let stateSheet = sheets.getItemOrNullObject(STATE_SHEET_NAME);
-      stateSheet.load('isNullObject');
-      await context.sync();
-
-      if (stateSheet.isNullObject) {
-        stateSheet = sheets.add(STATE_SHEET_NAME);
-        await context.sync();
-      }
-
-      try {
-        stateSheet.visibility = window.Excel!.SheetVisibility.veryHidden;
-      } catch {
-        // Fallback para hidden se o workbook só tiver esta aba
-        stateSheet.visibility = window.Excel!.SheetVisibility.hidden;
-      }
-
-      const used = stateSheet.getUsedRangeOrNullObject(true);
-      used.load('isNullObject');
-      await context.sync();
-      if (!used.isNullObject) {
-        used.clear();
-      }
-
-      const chunks: string[][] = [];
-      for (let i = 0; i < serialized.length; i += CHUNK_SIZE) {
-        chunks.push([serialized.slice(i, i + CHUNK_SIZE)]);
-      }
-      if (chunks.length > 0) {
-        stateSheet.getRangeByIndexes(0, 0, chunks.length, 1).values = chunks;
-      }
-      await context.sync();
-    }
-
-    if (applyHiddenSheets && project.security.enabled && project.security.hideBaseSheetsInExcel) {
-      const sheets = context.workbook.worksheets;
-      sheets.load('items/name');
-      await context.sync();
-      for (const ws of sheets.items) {
-        if (ws.name === STATE_SHEET_NAME || ws.name === 'Dashboard') continue;
-        const isBase = project.sheets.some((s) => s.name === ws.name && s.integrated);
-        if (isBase) {
-          ws.visibility = window.Excel!.SheetVisibility.veryHidden;
+      await window.Excel!.run(async (context) => {
+        if (context.workbook.settings) {
+          context.workbook.settings.add(WORKBOOK_SETTING_KEY, serialized);
+          await context.sync();
+          savedInExcel = true;
         }
-      }
-      await context.sync();
+      });
+    } catch (err) {
+      lastErr = err;
     }
-  });
+  }
+
+  // Camada 3 (Excel.run isolado): aba VeryHidden _ExcelBI_State (fallback para payloads enormes)
+  if (!savedInExcel) {
+    try {
+      await window.Excel!.run(async (context) => {
+        const sheets = context.workbook.worksheets;
+        let stateSheet = sheets.getItemOrNullObject(STATE_SHEET_NAME);
+        stateSheet.load('isNullObject');
+        await context.sync();
+
+        if (stateSheet.isNullObject) {
+          stateSheet = sheets.add(STATE_SHEET_NAME);
+          await context.sync();
+        }
+
+        try {
+          stateSheet.visibility = window.Excel!.SheetVisibility.veryHidden;
+        } catch {
+          stateSheet.visibility = window.Excel!.SheetVisibility.hidden;
+        }
+
+        const used = stateSheet.getUsedRangeOrNullObject(true);
+        used.load('isNullObject');
+        await context.sync();
+        if (!used.isNullObject) {
+          used.clear();
+        }
+
+        const chunks: string[][] = [];
+        for (let i = 0; i < serialized.length; i += CHUNK_SIZE) {
+          chunks.push([serialized.slice(i, i + CHUNK_SIZE)]);
+        }
+        if (chunks.length > 0) {
+          stateSheet.getRangeByIndexes(0, 0, chunks.length, 1).values = chunks;
+        }
+        await context.sync();
+        savedInExcel = true;
+      });
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  // Ocultar abas de base somente quando solicitado explicitamente (nunca no auto-save)
+  if (applyHiddenSheets && project.security.enabled && project.security.hideBaseSheetsInExcel) {
+    try {
+      await window.Excel!.run(async (context) => {
+        const sheets = context.workbook.worksheets;
+        sheets.load('items/name');
+        await context.sync();
+        for (const ws of sheets.items) {
+          if (ws.name === STATE_SHEET_NAME || ws.name === 'Dashboard') continue;
+          const isBase = project.sheets.some((s) => s.name === ws.name && s.integrated);
+          if (isBase) {
+            ws.visibility = window.Excel!.SheetVisibility.veryHidden;
+          }
+        }
+        await context.sync();
+      });
+    } catch {
+      // ignore if workbook only has 1 visible sheet
+    }
+  }
 
   markInternalStateWrite();
+
+  if (!savedInExcel && lastErr) {
+    // Ainda ficou salvo no cache local daquele arquivo específico, mas avisa o erro de gravação no .xlsx
+    console.warn('ExcelBI: falha ao persistir no .xlsx, mantido no cache por arquivo:', lastErr);
+  }
 }
 
 /**
@@ -400,9 +519,9 @@ export async function toggleBaseSheetsVisibilityInExcel(
   });
 }
 
-export async function loadProjectFromExcelWorkbook(): Promise<LoadedWorkbookState> {
-  if (!isExcelHost()) return { found: false };
-
+export async function loadProjectFromExcelWorkbook(
+  fileKey?: string,
+): Promise<LoadedWorkbookState> {
   const parseSerializedState = (joined: string): LoadedWorkbookState => {
     if (!joined.trim()) return { found: false };
     try {
@@ -418,6 +537,7 @@ export async function loadProjectFromExcelWorkbook(): Promise<LoadedWorkbookStat
           encrypted: true,
           envelope: parsed.envelope,
           security: parsed.security,
+          fileKey,
         };
       }
       if (parsed.project) {
@@ -425,6 +545,7 @@ export async function loadProjectFromExcelWorkbook(): Promise<LoadedWorkbookStat
           found: true,
           encrypted: false,
           project: parsed.project,
+          fileKey,
         };
       }
     } catch {
@@ -433,43 +554,81 @@ export async function loadProjectFromExcelWorkbook(): Promise<LoadedWorkbookStat
     return { found: false };
   };
 
-  return window.Excel!.run(async (context) => {
-    // 1. Tenta primeiro ler de workbook.settings (rápido e nativo do arquivo .xlsx)
-    try {
-      if (context.workbook.settings) {
-        const setting = context.workbook.settings.getItemOrNullObject(WORKBOOK_SETTING_KEY);
-        setting.load('value,isNullObject');
-        await context.sync();
-        if (!setting.isNullObject && typeof setting.value === 'string' && setting.value.trim()) {
-          const fromSettings = parseSerializedState(setting.value);
-          if (fromSettings.found) return fromSettings;
+  let workbookResult: LoadedWorkbookState = { found: false, fileKey };
+
+  if (isExcelHost()) {
+    // 1. Tenta Office.context.document.settings (nativo e mais universal no Excel)
+    const fromDocSettings = loadFromOfficeDocumentSettings();
+    if (fromDocSettings) {
+      const parsed = parseSerializedState(fromDocSettings);
+      if (parsed.found) workbookResult = parsed;
+    }
+
+    // 2. Tenta context.workbook.settings em Excel.run isolado
+    if (!workbookResult.found) {
+      try {
+        const fromWbSettings = await window.Excel!.run(async (context) => {
+          if (!context.workbook.settings) return null;
+          const setting = context.workbook.settings.getItemOrNullObject(WORKBOOK_SETTING_KEY);
+          setting.load('value,isNullObject');
+          await context.sync();
+          if (!setting.isNullObject && typeof setting.value === 'string' && setting.value.trim()) {
+            return setting.value;
+          }
+          return null;
+        });
+        if (fromWbSettings) {
+          const parsed = parseSerializedState(fromWbSettings);
+          if (parsed.found) workbookResult = parsed;
+        }
+      } catch {
+        // continua para o próximo fallback
+      }
+    }
+
+    // 3. Tenta aba VeryHidden _ExcelBI_State em Excel.run isolado
+    if (!workbookResult.found) {
+      try {
+        const fromSheet = await window.Excel!.run(async (context) => {
+          const sheets = context.workbook.worksheets;
+          const stateSheet = sheets.getItemOrNullObject(STATE_SHEET_NAME);
+          stateSheet.load('isNullObject');
+          await context.sync();
+          if (stateSheet.isNullObject) return null;
+          const used = stateSheet.getUsedRangeOrNullObject(true);
+          used.load('values,isNullObject');
+          await context.sync();
+          if (used.isNullObject || !used.values || used.values.length === 0) return null;
+          return used.values.map((row) => String(row[0] ?? '')).join('');
+        });
+        if (fromSheet) {
+          const parsed = parseSerializedState(fromSheet);
+          if (parsed.found) workbookResult = parsed;
+        }
+      } catch {
+        // continua para cache por arquivo
+      }
+    }
+  }
+
+  // 4. Compara com o cache instantâneo DESTE arquivo (por fileKey único) e escolhe sempre o mais recente!
+  if (fileKey) {
+    const cached = loadLocalWorkbookCache(fileKey);
+    if (cached) {
+      const cachedParsed = parseSerializedState(cached);
+      if (cachedParsed.found) {
+        if (!workbookResult.found) return cachedParsed;
+        // Se ambos têm projeto não criptografado, pega o de updatedAt mais recente
+        if (cachedParsed.project?.updatedAt && workbookResult.project?.updatedAt) {
+          const tCache = Date.parse(cachedParsed.project.updatedAt) || 0;
+          const tWb = Date.parse(workbookResult.project.updatedAt) || 0;
+          if (tCache > tWb) return cachedParsed;
         }
       }
-    } catch {
-      // Fallback para aba _ExcelBI_State
     }
+  }
 
-    // 2. Fallback: lê da aba VeryHidden _ExcelBI_State (ex.: arquivos exportados pelo ExportModal)
-    const sheets = context.workbook.worksheets;
-    const stateSheet = sheets.getItemOrNullObject(STATE_SHEET_NAME);
-    stateSheet.load('isNullObject');
-    await context.sync();
-
-    if (stateSheet.isNullObject) {
-      return { found: false };
-    }
-
-    const used = stateSheet.getUsedRangeOrNullObject(true);
-    used.load('values,isNullObject');
-    await context.sync();
-
-    if (used.isNullObject || !used.values || used.values.length === 0) {
-      return { found: false };
-    }
-
-    const joined = used.values.map((row) => String(row[0] ?? '')).join('');
-    return parseSerializedState(joined);
-  });
+  return workbookResult;
 }
 
 /**
@@ -546,11 +705,12 @@ export function openFullscreenDialog(onCompleted?: () => void): void {
 
       const pushFullExcelSync = async () => {
         try {
-          const [sheets, savedState] = await Promise.all([
-            readAllExcelSheets(),
-            loadProjectFromExcelWorkbook().catch((): LoadedWorkbookState => ({ found: false })),
-          ]);
-          sendToChild({ type: 'EXCEL_SYNC_DATA', sheets, savedState });
+          const sheets = await readAllExcelSheets();
+          const fileKey = computeWorkbookFileKey(sheets);
+          const savedState = await loadProjectFromExcelWorkbook(fileKey).catch(
+            (): LoadedWorkbookState => ({ found: false, fileKey }),
+          );
+          sendToChild({ type: 'EXCEL_SYNC_DATA', sheets, savedState, fileKey });
         } catch (err) {
           sendToChild({
             type: 'EXCEL_ERROR',
@@ -587,6 +747,7 @@ export function openFullscreenDialog(onCompleted?: () => void): void {
             } else if (msg.type === 'SAVE_WORKBOOK') {
               await saveProjectToExcelWorkbook(msg.project, msg.encrypted, {
                 applyHiddenSheets: msg.applyHiddenSheets ?? false,
+                fileKey: msg.fileKey,
               });
               sendToChild({ type: 'SAVE_RESULT', ok: true });
             } else if (msg.type === 'TOGGLE_SHEETS') {
