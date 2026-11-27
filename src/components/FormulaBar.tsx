@@ -97,7 +97,7 @@ export const FormulaBar: React.FC<Props> = ({
   const formulaEnabled = Boolean(selectedWidget.useExcelFormula);
 
   return (
-    <div className="relative z-30 flex shrink-0 items-start gap-2 border-b border-indigo-500/30 bg-slate-900/98 px-3 py-1.5 text-slate-100 shadow-sm">
+    <div className="relative z-[80] flex shrink-0 items-start gap-2 border-b border-indigo-500/30 bg-slate-900/98 px-3 py-1.5 text-slate-100 shadow-sm">
       {/* Left: Widget badge + fx Toggle */}
       <div className="flex shrink-0 items-center gap-2 pt-0.5">
         <span

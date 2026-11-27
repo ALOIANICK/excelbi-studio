@@ -1120,8 +1120,8 @@ export const EChartWidget: React.FC<Props> = ({
               ? 115
               : 18,
           bottom:
-            (legendPos === 'bottom' && widget.style.showLegend ? 38 : 20) +
-            (needsRotate ? 22 : 0),
+            (legendPos === 'bottom' && widget.style.showLegend ? 40 : 20) +
+            (needsRotate ? 38 : 0),
           left: isHoriz ? 96 : 58,
         },
         xAxis: isHoriz
@@ -1141,6 +1141,7 @@ export const EChartWidget: React.FC<Props> = ({
                 color: mutedColor,
                 fontSize: 11,
                 rotate: needsRotate ? 28 : 0,
+                formatter: (v: string) => (v.length > 16 ? `${v.slice(0, 15)}…` : v),
               },
               axisLine: { lineStyle: { color: gridBorder } },
             },

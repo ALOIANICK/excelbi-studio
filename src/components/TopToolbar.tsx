@@ -108,7 +108,7 @@ export const TopToolbar: React.FC<Props> = ({
   const [showAddMenu, setShowAddMenu] = useState(false);
 
   return (
-    <header className="relative z-40 flex h-13 shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-950 px-3 text-slate-100">
+    <header className="relative z-[100] flex h-13 shrink-0 items-center justify-between gap-2 border-b border-slate-800 bg-slate-950 px-3 text-slate-100">
       {/* Left: Brand + Project Name + Host Badge */}
       <div className="flex min-w-0 items-center gap-2.5">
         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 via-sky-500 to-emerald-400 text-xs font-black text-white shadow">
@@ -190,10 +190,10 @@ export const TopToolbar: React.FC<Props> = ({
             {showAddMenu && (
               <>
                 <div
-                  className="fixed inset-0 z-40"
+                  className="fixed inset-0 z-[105]"
                   onClick={() => setShowAddMenu(false)}
                 />
-                <div className="absolute right-0 top-10 z-50 grid w-[440px] max-w-[92vw] grid-cols-2 gap-1.5 rounded-2xl border border-slate-700 bg-slate-900/98 p-3 shadow-2xl backdrop-blur-xl">
+                <div className="absolute right-0 top-10 z-[110] grid max-h-[80vh] w-[440px] max-w-[92vw] grid-cols-2 gap-1.5 overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900/98 p-3 shadow-2xl backdrop-blur-xl">
                   {VISUAL_CATALOG.map((item) => {
                     const Icon = item.icon;
                     return (
