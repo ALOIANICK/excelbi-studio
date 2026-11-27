@@ -1,15 +1,18 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeftRight,
   BarChart3,
   Calendar,
   Copy,
   Database,
+  Filter,
   Grid,
   GripHorizontal,
   Layers,
   Sparkles,
   Table2,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   ActiveFilter,
@@ -22,6 +25,7 @@ import {
   WorkbookSheet,
 } from '../types/dashboard';
 import { applyFiltersToSheets } from '../engine/dataProcessor';
+import { buildPivotPatch, PIVOTABLE_VISUALS } from '../engine/widgetConverter';
 import { WidgetRenderer } from './widgets/WidgetRenderer';
 
 const SNAP_THRESHOLD = 7;
@@ -299,6 +303,7 @@ export const DashboardCanvas: React.FC<Props> = ({
 }) => {
   const stageRef = useRef<HTMLDivElement>(null);
   const [guides, setGuides] = useState<GuideLine[]>([]);
+  const [pivotMenuWidgetId, setPivotMenuWidgetId] = useState<string | null>(null);
   const [dragState, setDragState] = useState<{
     id: string;
     mode: 'move' | 'resize';
@@ -437,11 +442,37 @@ export const DashboardCanvas: React.FC<Props> = ({
     <div
       className="relative flex-1 overflow-auto"
       style={bgStyle}
-      onClick={() => onSelectWidget(null)}
+      onClick={() => {
+        onSelectWidget(null);
+        setPivotMenuWidgetId(null);
+      }}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
     >
+      {/* Barra flutuante executiva de Filtro Cruzado (Cross-Filter) ativo */}
+      {crossFilter && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="sticky top-2 z-50 mx-auto flex w-fit items-center gap-2 rounded-full border border-sky-400/50 bg-slate-950/92 px-3.5 py-1.5 text-xs text-white shadow-xl backdrop-blur-md"
+        >
+          <Filter className="h-3.5 w-3.5 text-sky-400" />
+          <span>
+            Filtrando por <strong className="text-sky-300">{crossFilter.field}</strong>:{' '}
+            <strong className="rounded bg-sky-500/20 px-1.5 py-0.5 text-white">
+              {crossFilter.value}
+            </strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => onCrossFilter(null)}
+            className="ml-1 inline-flex items-center gap-0.5 rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-200 hover:bg-rose-500/30 hover:text-rose-200"
+          >
+            <X className="h-3 w-3" />
+            Limpar
+          </button>
+        </div>
+      )}
       {/* Background image layer */}
       {background.mode === 'image' && background.imageDataUrl && (
         <div
@@ -690,7 +721,9 @@ export const DashboardCanvas: React.FC<Props> = ({
               {editMode && (
                 <div
                   className={`absolute -top-3.5 right-3 z-50 flex items-center gap-1 rounded-full border border-slate-700 bg-slate-900/95 px-2 py-0.5 text-slate-300 shadow-lg transition-opacity ${
-                    isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                    isSelected || pivotMenuWidgetId === widget.id
+                      ? 'opacity-100'
+                      : 'opacity-0 group-hover:opacity-100'
                   }`}
                 >
                   <button
@@ -700,6 +733,71 @@ export const DashboardCanvas: React.FC<Props> = ({
                   >
                     <GripHorizontal className="h-3.5 w-3.5" />
                   </button>
+
+                  {widget.type !== 'text' && (
+                    <div className="relative">
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPivotMenuWidgetId((curr) => (curr === widget.id ? null : widget.id));
+                        }}
+                        title="Pivotar / Converter para outro tipo de visual mantendo os dados"
+                        className={`p-1 transition ${
+                          pivotMenuWidgetId === widget.id
+                            ? 'text-sky-400'
+                            : 'hover:text-sky-400'
+                        }`}
+                      >
+                        <ArrowLeftRight className="h-3 w-3" />
+                      </button>
+
+                      {pivotMenuWidgetId === widget.id && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute right-0 top-7 z-50 w-64 rounded-2xl border border-slate-700 bg-slate-950/98 p-2.5 shadow-2xl backdrop-blur-xl"
+                        >
+                          <div className="mb-1.5 flex items-center justify-between px-1">
+                            <span className="text-[10px] font-bold tracking-wider text-sky-400 uppercase">
+                              Trocar Visual (Mantém Dados)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setPivotMenuWidgetId(null)}
+                              className="text-slate-400 hover:text-white"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1">
+                            {PIVOTABLE_VISUALS.map((v) => {
+                              const active = widget.type === v.type;
+                              return (
+                                <button
+                                  key={v.type}
+                                  type="button"
+                                  onClick={() => {
+                                    onUpdateWidget(
+                                      widget.id,
+                                      buildPivotPatch(widget, v.type, sheets),
+                                    );
+                                    setPivotMenuWidgetId(null);
+                                  }}
+                                  className={`rounded-lg border px-1.5 py-1.5 text-[10px] font-semibold transition ${
+                                    active
+                                      ? 'border-sky-400 bg-sky-500/25 text-white'
+                                      : 'border-slate-800 bg-slate-900/80 text-slate-300 hover:border-sky-500/50 hover:text-white'
+                                  }`}
+                                >
+                                  {v.shortLabel}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -757,6 +855,19 @@ export const DashboardCanvas: React.FC<Props> = ({
                       </div>
                     )}
                   </div>
+                  {crossFilter && crossFilter.sourceWidgetId === widget.id && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onCrossFilter(null);
+                      }}
+                      title="Limpar filtro deste visual"
+                      className="shrink-0 rounded-full border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 text-[10px] font-semibold text-sky-300 hover:bg-rose-500/25 hover:text-rose-200"
+                    >
+                      {crossFilter.value} ×
+                    </button>
+                  )}
                 </div>
               )}
 

@@ -34,8 +34,17 @@ export const MatrixWidget: React.FC<Props> = ({
 
   const pivot = useMemo(() => {
     if (!sheet || !rowField || !valField) return null;
-    return buildMatrixPivot(sheet.rows, rowField, colField, valField, widget.aggregation);
-  }, [sheet, rowField, colField, valField, widget.aggregation]);
+    const raw = buildMatrixPivot(sheet.rows, rowField, colField, valField, widget.aggregation);
+    const sortedRows = [...raw.rowHeaders];
+    if (widget.sortBy === 'value-desc') {
+      sortedRows.sort((a, b) => (raw.rowTotals[b] ?? 0) - (raw.rowTotals[a] ?? 0));
+    } else if (widget.sortBy === 'value-asc') {
+      sortedRows.sort((a, b) => (raw.rowTotals[a] ?? 0) - (raw.rowTotals[b] ?? 0));
+    } else if (widget.sortBy === 'label-asc') {
+      sortedRows.sort((a, b) => a.localeCompare(b, 'pt-BR'));
+    }
+    return { ...raw, rowHeaders: sortedRows };
+  }, [sheet, rowField, colField, valField, widget.aggregation, widget.sortBy]);
 
   if (!pivot || pivot.rowHeaders.length === 0) {
     return (
@@ -119,11 +128,16 @@ export const MatrixWidget: React.FC<Props> = ({
                       style={{
                         color: theme.textColor,
                         backgroundColor: widget.matrixShowHeatmap
-                          ? `rgba(99, 102, 241, ${intensity.toFixed(2)})`
+                          ? `rgba(0, 159, 227, ${intensity.toFixed(2)})`
                           : undefined,
                       }}
                     >
-                      {formatValue(val, widget.numberFormat)}
+                      <div>{formatValue(val, widget.numberFormat)}</div>
+                      {widget.matrixShowPercent && pivot.grandTotal > 0 && (
+                        <div className="text-[10px] opacity-65">
+                          {((val / pivot.grandTotal) * 100).toFixed(1).replace('.', ',')}%
+                        </div>
+                      )}
                     </td>
                   );
                 })}
@@ -132,7 +146,15 @@ export const MatrixWidget: React.FC<Props> = ({
                     className="px-3 py-2 text-right font-mono font-bold tabular-nums whitespace-nowrap"
                     style={{ color: accent }}
                   >
-                    {formatValue(pivot.rowTotals[rh], widget.numberFormat)}
+                    <div>{formatValue(pivot.rowTotals[rh], widget.numberFormat)}</div>
+                    {widget.matrixShowPercent && pivot.grandTotal > 0 && (
+                      <div className="text-[10px] font-normal opacity-70">
+                        {((pivot.rowTotals[rh] / pivot.grandTotal) * 100)
+                          .toFixed(1)
+                          .replace('.', ',')}
+                        %
+                      </div>
+                    )}
                   </td>
                 )}
               </tr>

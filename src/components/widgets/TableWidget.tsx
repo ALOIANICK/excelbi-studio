@@ -1,24 +1,50 @@
-import React, { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Search } from 'lucide-react';
-import { DashboardTheme, DashboardWidget, WorkbookSheet } from '../../types/dashboard';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowDown, ArrowUp, Download, Search } from 'lucide-react';
+import {
+  CrossFilter,
+  DashboardTheme,
+  DashboardWidget,
+  WorkbookSheet,
+} from '../../types/dashboard';
 import { formatValue, toNumeric } from '../../engine/dataProcessor';
 
 interface Props {
   widget: DashboardWidget;
   sheets: WorkbookSheet[];
   theme: DashboardTheme;
+  crossFilter?: CrossFilter | null;
+  onCrossFilter?: (cf: CrossFilter | null) => void;
 }
 
-export const TableWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
+export const TableWidget: React.FC<Props> = ({
+  widget,
+  sheets,
+  theme,
+  crossFilter,
+  onCrossFilter,
+}) => {
   const [search, setSearch] = useState('');
-  const [sortCol, setSortCol] = useState<string | null>(null);
-  const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [sortCol, setSortCol] = useState<string | null>(widget.tableSortColumn || null);
+  const [sortDir, setSortDir] = useState<'asc' | 'desc'>(widget.tableSortDir || 'desc');
+
+  // Sincroniza se o analista mudar a ordenação padrão no painel lateral
+  useEffect(() => {
+    setSortCol(widget.tableSortColumn || null);
+  }, [widget.tableSortColumn]);
+
+  useEffect(() => {
+    if (widget.tableSortDir) setSortDir(widget.tableSortDir);
+  }, [widget.tableSortDir]);
 
   const sheet = useMemo(
-    () => sheets.find((s) => s.name === widget.sheetName) ?? sheets.find((s) => s.integrated) ?? sheets[0],
+    () =>
+      sheets.find((s) => s.name === widget.sheetName) ??
+      sheets.find((s) => s.integrated) ??
+      sheets[0],
     [sheets, widget.sheetName],
   );
 
+  // Respeita a ORDEM exata das colunas configuradas em widget.tableColumns!
   const columns = useMemo(() => {
     if (!sheet) return [];
     if (widget.tableColumns && widget.tableColumns.length > 0) {
@@ -51,7 +77,7 @@ export const TableWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
         const vb = b[sortCol];
         const cmp = isNum
           ? toNumeric(va) - toNumeric(vb)
-          : String(va ?? '').localeCompare(String(vb ?? ''), 'pt-BR');
+          : String(va ?? '').localeCompare(String(vb ?? ''), 'pt-BR', { numeric: true });
         return sortDir === 'asc' ? cmp : -cmp;
       });
     }
@@ -60,11 +86,10 @@ export const TableWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
 
   const dataBarMax = useMemo(() => {
     if (!widget.tableDataBarColumn) return 1;
-    const max = Math.max(
+    return Math.max(
       ...filteredRows.map((r) => Math.abs(toNumeric(r[widget.tableDataBarColumn!]))),
       1,
     );
-    return max;
   }, [filteredRows, widget.tableDataBarColumn]);
 
   const totals = useMemo(() => {
@@ -83,6 +108,22 @@ export const TableWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
       setSortCol(col);
       setSortDir('desc');
     }
+  };
+
+  const handleExportCsv = () => {
+    if (columns.length === 0 || filteredRows.length === 0) return;
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      columns.map(esc).join(';'),
+      ...filteredRows.map((r) => columns.map((c) => esc(r[c])).join(';')),
+    ];
+    const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${(widget.title || 'tabela').replace(/[^\wÀ-ÿ-]+/g, '_')}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   const accent = widget.style.accentColor || theme.accentColor;
@@ -106,18 +147,30 @@ export const TableWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
             style={{ color: theme.textColor }}
           />
         </div>
-        <span className="text-[11px] opacity-65" style={{ color: theme.mutedTextColor }}>
+        <span className="text-[11px] opacity-65 whitespace-nowrap" style={{ color: theme.mutedTextColor }}>
           {filteredRows.length} linhas
         </span>
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          title="Exportar tabela filtrada em CSV"
+          className="rounded-lg border p-1 opacity-75 transition hover:opacity-100"
+          style={{ borderColor: theme.surfaceBorder, color: theme.textColor }}
+        >
+          <Download className="h-3.5 w-3.5" />
+        </button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto rounded-lg border" style={{ borderColor: theme.surfaceBorder }}>
+      <div
+        className="min-h-0 flex-1 overflow-auto rounded-lg border"
+        style={{ borderColor: theme.surfaceBorder }}
+      >
         <table className="w-full border-collapse text-xs">
           <thead>
             <tr
               className="sticky top-0 z-10"
               style={{
-                backgroundColor: theme.mode === 'dark' ? 'rgba(15,23,42,0.96)' : '#f8fafc',
+                backgroundColor: theme.mode === 'dark' ? 'rgba(12, 20, 36, 0.98)' : '#f1f5f9',
                 borderBottom: `1px solid ${theme.surfaceBorder}`,
               }}
             >
@@ -125,10 +178,10 @@ export const TableWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
                 <th
                   key={col}
                   onClick={() => toggleSort(col)}
-                  className={`cursor-pointer select-none px-3 py-2 font-semibold whitespace-nowrap hover:text-indigo-400 ${
+                  className={`cursor-pointer select-none px-3 py-2 font-semibold whitespace-nowrap hover:text-sky-400 ${
                     numericCols.has(col) ? 'text-right' : 'text-left'
                   }`}
-                  style={{ color: theme.mutedTextColor }}
+                  style={{ color: sortCol === col ? accent : theme.mutedTextColor }}
                 >
                   <span className="inline-flex items-center gap-1">
                     {col}
@@ -144,27 +197,66 @@ export const TableWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
             </tr>
           </thead>
           <tbody>
-            {filteredRows.slice(0, 120).map((row, rIdx) => (
+            {filteredRows.slice(0, 150).map((row, rIdx) => (
               <tr
                 key={rIdx}
-                className="transition-colors hover:bg-indigo-500/8"
-                style={{ borderBottom: `1px solid ${theme.surfaceBorder}` }}
+                className="transition-colors hover:bg-sky-500/10"
+                style={{
+                  borderBottom: `1px solid ${theme.surfaceBorder}`,
+                  backgroundColor:
+                    rIdx % 2 === 1
+                      ? theme.mode === 'dark'
+                        ? 'rgba(255,255,255,0.02)'
+                        : 'rgba(15,23,42,0.02)'
+                      : undefined,
+                }}
               >
                 {columns.map((col) => {
                   const isNum = numericCols.has(col);
                   const val = row[col];
+                  const strVal = String(val ?? '');
                   const isDataBar = widget.tableDataBarColumn === col;
                   const pct = isDataBar
                     ? Math.min(100, (Math.abs(toNumeric(val)) / dataBarMax) * 100)
                     : 0;
+                  const isCrossSelected =
+                    !isNum &&
+                    crossFilter &&
+                    crossFilter.field === col &&
+                    crossFilter.value === strVal;
 
                   return (
                     <td
                       key={col}
+                      onClick={() => {
+                        if (isNum || !sheet || !onCrossFilter || !strVal) return;
+                        if (
+                          crossFilter &&
+                          crossFilter.sourceWidgetId === widget.id &&
+                          crossFilter.field === col &&
+                          crossFilter.value === strVal
+                        ) {
+                          onCrossFilter(null);
+                        } else {
+                          onCrossFilter({
+                            sourceWidgetId: widget.id,
+                            sheetName: sheet.name,
+                            field: col,
+                            value: strVal,
+                          });
+                        }
+                      }}
+                      title={!isNum ? 'Clique para filtrar o dashboard por este valor' : undefined}
                       className={`relative px-3 py-1.5 whitespace-nowrap ${
-                        isNum ? 'text-right font-mono tabular-nums' : 'text-left'
+                        isNum
+                          ? 'text-right font-mono tabular-nums'
+                          : 'cursor-pointer text-left hover:underline'
                       }`}
-                      style={{ color: theme.textColor }}
+                      style={{
+                        color: isCrossSelected ? accent : theme.textColor,
+                        fontWeight: isCrossSelected ? 700 : undefined,
+                        backgroundColor: isCrossSelected ? `${accent}1f` : undefined,
+                      }}
                     >
                       {isDataBar && (
                         <div
@@ -176,7 +268,7 @@ export const TableWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
                         />
                       )}
                       <span className="relative z-10">
-                        {isNum ? formatValue(toNumeric(val), widget.numberFormat) : String(val ?? '')}
+                        {isNum ? formatValue(toNumeric(val), widget.numberFormat) : strVal}
                       </span>
                     </td>
                   );
@@ -189,7 +281,7 @@ export const TableWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
               <tr
                 className="sticky bottom-0 font-bold"
                 style={{
-                  backgroundColor: theme.mode === 'dark' ? 'rgba(15,23,42,0.96)' : '#f1f5f9',
+                  backgroundColor: theme.mode === 'dark' ? 'rgba(12,20,36,0.98)' : '#f1f5f9',
                   borderTop: `2px solid ${accent}55`,
                 }}
               >

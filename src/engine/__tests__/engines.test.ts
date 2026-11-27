@@ -15,7 +15,8 @@ import {
 } from '../../services/cryptoService';
 import { createInitialProject } from '../../data/sampleWorkbook';
 import { stripUnusedColumnsForDashOnly } from '../../services/workbookIO';
-import { WorkbookSheet } from '../../types/dashboard';
+import { buildPivotPatch } from '../widgetConverter';
+import { DEFAULT_ANALYTICS, DEFAULT_WIDGET_STYLE, DashboardWidget, WorkbookSheet } from '../../types/dashboard';
 
 const mockRows = [
   { Regiao: 'Sudeste', Categoria: 'Cloud', Receita: 1000, Lucro: 400, Mkt: 100 },
@@ -154,6 +155,36 @@ describe('Matrix Pivot & Dash-Only Stripper', () => {
     );
     expect(filtered[0].rows).toHaveLength(1);
     expect(filtered[0].rows[0].Valor).toBe(200);
+  });
+
+  it('pivots widgets between Pie, Matrix, Table, and KPI preserving fields', () => {
+    const pieWidget: DashboardWidget = {
+      id: 'w-test',
+      type: 'pie',
+      title: 'Receita por Região',
+      x: 0,
+      y: 0,
+      w: 400,
+      h: 320,
+      zIndex: 1,
+      sheetName: 'Vendas',
+      categoryField: 'Regiao',
+      valueField: 'Receita',
+      aggregation: 'sum',
+      numberFormat: 'currency-brl',
+      analytics: { ...DEFAULT_ANALYTICS },
+      style: { ...DEFAULT_WIDGET_STYLE },
+    };
+
+    const toMatrix = { ...pieWidget, ...buildPivotPatch(pieWidget, 'matrix', mockSheets) };
+    expect(toMatrix.type).toBe('matrix');
+    expect(toMatrix.matrixRowField).toBe('Regiao');
+    expect(toMatrix.valueField).toBe('Receita');
+
+    const toTable = { ...toMatrix, ...buildPivotPatch(toMatrix, 'table', mockSheets) };
+    expect(toTable.type).toBe('table');
+    expect(toTable.tableColumns?.[0]).toBe('Regiao');
+    expect(toTable.tableDataBarColumn).toBe('Receita');
   });
 });
 

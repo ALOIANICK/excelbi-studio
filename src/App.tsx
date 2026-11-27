@@ -581,7 +581,14 @@ export default function App() {
           ...DEFAULT_ANALYTICS,
           regressionType: type === 'scatter' ? 'auto' : 'none',
         },
-        style: { ...DEFAULT_WIDGET_STYLE },
+        style: {
+          ...DEFAULT_WIDGET_STYLE,
+          showDataLabels: ['pie', 'donut', 'bar', 'horizontalBar', 'funnel'].includes(type),
+          dataLabelMode:
+            type === 'pie' || type === 'donut' ? 'value-percent' : 'value',
+          dataLabelPosition: 'outside',
+          showDonutCenterTotal: type === 'donut',
+        },
       };
 
       updateActivePageWidgets((widgets) => [...widgets, newWidget]);

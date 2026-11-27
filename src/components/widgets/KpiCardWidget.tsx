@@ -17,7 +17,12 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
-import { DashboardTheme, DashboardWidget, WorkbookSheet } from '../../types/dashboard';
+import {
+  CrossFilter,
+  DashboardTheme,
+  DashboardWidget,
+  WorkbookSheet,
+} from '../../types/dashboard';
 import { aggregateValues, formatValue, toNumeric } from '../../engine/dataProcessor';
 import { evaluateExcelFormula } from '../../engine/formulaEngine';
 
@@ -86,13 +91,28 @@ export function resolveWidgetTarget(
 interface Props {
   widget: DashboardWidget;
   sheets: WorkbookSheet[];
+  rawSheets?: WorkbookSheet[];
+  crossFilter?: CrossFilter | null;
   theme: DashboardTheme;
 }
 
-export const KpiCardWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
+export const KpiCardWidget: React.FC<Props> = ({
+  widget,
+  sheets,
+  rawSheets,
+  crossFilter,
+  theme,
+}) => {
   const sheet = useMemo(
     () => sheets.find((s) => s.name === widget.sheetName) ?? sheets.find((s) => s.integrated) ?? sheets[0],
     [sheets, widget.sheetName],
+  );
+
+  const rawSheet = useMemo(
+    () =>
+      rawSheets?.find((s) => s.name === sheet?.name) ??
+      rawSheets?.find((s) => s.name === widget.sheetName),
+    [rawSheets, sheet?.name, widget.sheetName],
   );
 
   const computed = useMemo(() => {
@@ -107,6 +127,40 @@ export const KpiCardWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
   }, [widget, sheets, sheet]);
 
   const numericVal = typeof computed.value === 'number' ? computed.value : toNumeric(computed.value);
+
+  // Quando há filtro/cross-filter ativo nesta aba, mostra a participação % sobre o total original!
+  const filterShareBadge = useMemo(() => {
+    if (!sheet || !rawSheet || sheet.rows.length >= rawSheet.rows.length) return null;
+    if (typeof computed.value !== 'number') return null;
+
+    let unfilteredVal: number | null = null;
+    if (widget.useExcelFormula && widget.excelFormula && rawSheets) {
+      const r = evaluateExcelFormula(widget.excelFormula, rawSheets, widget.sheetName);
+      if (typeof r.value === 'number') unfilteredVal = r.value;
+    } else if (
+      widget.valueField &&
+      (widget.aggregation === 'sum' ||
+        widget.aggregation === 'count' ||
+        widget.aggregation === 'countDistinct')
+    ) {
+      unfilteredVal = aggregateValues(
+        rawSheet.rows.map((r) => r[widget.valueField!]),
+        widget.aggregation,
+      );
+    }
+
+    const sharePct =
+      unfilteredVal && unfilteredVal > 0 ? (numericVal / unfilteredVal) * 100 : null;
+    const label =
+      crossFilter && crossFilter.sheetName === sheet.name
+        ? crossFilter.value
+        : 'Filtrado';
+
+    return {
+      label,
+      sharePct,
+    };
+  }, [sheet, rawSheet, rawSheets, widget, computed.value, numericVal, crossFilter]);
 
   const resolvedTarget = useMemo(() => resolveWidgetTarget(widget, sheets), [widget, sheets]);
 
@@ -211,6 +265,23 @@ export const KpiCardWidget: React.FC<Props> = ({ widget, sheets, theme }) => {
                   }}
                 />
               </div>
+            </div>
+          ) : filterShareBadge ? (
+            <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-semibold">
+              <span
+                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5"
+                style={{
+                  backgroundColor: `${accent}22`,
+                  color: accent,
+                }}
+              >
+                ⚡ {filterShareBadge.label}
+              </span>
+              {filterShareBadge.sharePct !== null && (
+                <span style={{ color: theme.mutedTextColor }}>
+                  {filterShareBadge.sharePct.toFixed(1).replace('.', ',')}% do total
+                </span>
+              )}
             </div>
           ) : null}
         </div>

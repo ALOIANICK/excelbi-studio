@@ -84,6 +84,13 @@ export interface AnalyticsConfig {
 
 export type SlicerDisplayMode = 'list' | 'dropdown' | 'buttons' | 'range' | 'dateRange';
 
+export type DataLabelMode =
+  | 'value'
+  | 'percent'
+  | 'value-percent'
+  | 'name-percent'
+  | 'name-value-percent';
+
 export interface WidgetStyle {
   backgroundColor?: string;
   borderColor?: string;
@@ -94,7 +101,11 @@ export interface WidgetStyle {
   titleColor?: string;
   showHeader: boolean;
   showLegend: boolean;
+  legendPosition?: 'bottom' | 'right' | 'top';
   showDataLabels: boolean;
+  dataLabelMode?: DataLabelMode;
+  dataLabelPosition?: 'outside' | 'inside';
+  showDonutCenterTotal?: boolean;
   showGridLines: boolean;
   smoothLine: boolean;
   stacked: boolean;
@@ -147,11 +158,14 @@ export interface DashboardWidget {
   matrixColField?: string;
   matrixShowHeatmap?: boolean;
   matrixShowTotals?: boolean;
+  matrixShowPercent?: boolean;
 
   // Tabela
   tableColumns?: string[];
   tableShowTotals?: boolean;
   tableDataBarColumn?: string;
+  tableSortColumn?: string;
+  tableSortDir?: 'asc' | 'desc';
 
   // Slicer (Filtro estilo Power BI)
   slicerMode?: SlicerDisplayMode;

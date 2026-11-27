@@ -1,5 +1,5 @@
-import React, { useMemo } from 'react';
-import { Calendar, FilterX } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { Calendar, FilterX, Search } from 'lucide-react';
 import {
   ActiveFilter,
   DashboardTheme,
@@ -34,6 +34,7 @@ export const SlicerWidget: React.FC<Props> = ({
   const field = widget.slicerField || widget.categoryField || sheet?.columns[0]?.name || '';
   const mode = widget.slicerMode || 'buttons';
   const accent = widget.style.accentColor || theme.accentColor;
+  const [searchQuery, setSearchQuery] = useState('');
 
   const uniqueValues = useMemo(() => {
     if (!sheet || !field) return [];
@@ -41,6 +42,12 @@ export const SlicerWidget: React.FC<Props> = ({
       new Set(sheet.rows.map((r) => String(r[field] ?? '')).filter((v) => v !== '')),
     ).sort((a, b) => a.localeCompare(b, 'pt-BR'));
   }, [sheet, field]);
+
+  const visibleValues = useMemo(() => {
+    if (!searchQuery.trim()) return uniqueValues;
+    const q = searchQuery.toLowerCase();
+    return uniqueValues.filter((v) => v.toLowerCase().includes(q));
+  }, [uniqueValues, searchQuery]);
 
   const numericBounds = useMemo(() => {
     if (!sheet || !field) return { min: 0, max: 100 };
@@ -295,28 +302,48 @@ export const SlicerWidget: React.FC<Props> = ({
           )}
         </div>
       ) : mode === 'list' ? (
-        <div className="flex h-full flex-col gap-1 overflow-auto pr-1">
-          {uniqueValues.map((v) => {
-            const active = selectedValues.includes(v);
-            return (
-              <label
-                key={v}
-                className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-xs transition-colors hover:bg-indigo-500/10"
-                style={{
-                  backgroundColor: active ? `${accent}22` : undefined,
-                  color: theme.textColor,
-                }}
-              >
-                <input
-                  type="checkbox"
-                  checked={active}
-                  onChange={() => toggleValue(v)}
-                  className="accent-indigo-500"
-                />
-                <span className="truncate">{v}</span>
-              </label>
-            );
-          })}
+        <div className="flex h-full flex-col gap-1.5">
+          {uniqueValues.length > 8 && (
+            <div
+              className="flex items-center gap-1.5 rounded-lg border px-2 py-1"
+              style={{
+                borderColor: theme.surfaceBorder,
+                backgroundColor: theme.mode === 'dark' ? 'rgba(2,6,23,0.45)' : '#f8fafc',
+              }}
+            >
+              <Search className="h-3 w-3 opacity-50" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar opção..."
+                className="w-full bg-transparent text-[11px] outline-none"
+                style={{ color: theme.textColor }}
+              />
+            </div>
+          )}
+          <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-auto pr-1">
+            {visibleValues.map((v) => {
+              const active = selectedValues.includes(v);
+              return (
+                <label
+                  key={v}
+                  className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-xs transition-colors hover:bg-indigo-500/10"
+                  style={{
+                    backgroundColor: active ? `${accent}22` : undefined,
+                    color: theme.textColor,
+                  }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={active}
+                    onChange={() => toggleValue(v)}
+                    className="accent-indigo-500"
+                  />
+                  <span className="truncate">{v}</span>
+                </label>
+              );
+            })}
+          </div>
         </div>
       ) : (
         <div className="flex flex-wrap items-center gap-1.5 overflow-auto">
@@ -331,7 +358,7 @@ export const SlicerWidget: React.FC<Props> = ({
           >
             Todos
           </button>
-          {uniqueValues.map((v) => {
+          {visibleValues.map((v) => {
             const active = selectedValues.includes(v);
             return (
               <button

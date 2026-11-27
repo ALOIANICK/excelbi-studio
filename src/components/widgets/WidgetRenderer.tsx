@@ -36,7 +36,15 @@ export const WidgetRenderer: React.FC<Props> = ({
 }) => {
   switch (widget.type) {
     case 'kpi':
-      return <KpiCardWidget widget={widget} sheets={filteredSheets} theme={theme} />;
+      return (
+        <KpiCardWidget
+          widget={widget}
+          sheets={filteredSheets}
+          rawSheets={rawSheets}
+          crossFilter={crossFilter}
+          theme={theme}
+        />
+      );
     case 'matrix':
       return (
         <MatrixWidget
@@ -48,7 +56,15 @@ export const WidgetRenderer: React.FC<Props> = ({
         />
       );
     case 'table':
-      return <TableWidget widget={widget} sheets={filteredSheets} theme={theme} />;
+      return (
+        <TableWidget
+          widget={widget}
+          sheets={filteredSheets}
+          theme={theme}
+          crossFilter={crossFilter}
+          onCrossFilter={onCrossFilter}
+        />
+      );
     case 'slicer':
       return (
         <SlicerWidget
