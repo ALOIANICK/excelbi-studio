@@ -3,6 +3,7 @@ import { inferSheetColumns } from '../engine/dataProcessor';
 import { EncryptedEnvelope } from './cryptoService';
 
 const STATE_SHEET_NAME = '_ExcelBI_State';
+const WORKBOOK_SETTING_KEY = 'ExcelBI_State_v1';
 const CHUNK_SIZE = 28000;
 
 declare global {
@@ -224,27 +225,57 @@ export async function saveProjectToExcelWorkbook(
   markInternalStateWrite();
 
   await window.Excel!.run(async (context) => {
-    const sheets = context.workbook.worksheets;
-    let stateSheet = sheets.getItemOrNullObject(STATE_SHEET_NAME);
-    stateSheet.load('isNullObject');
-    await context.sync();
-
-    if (stateSheet.isNullObject) {
-      stateSheet = sheets.add(STATE_SHEET_NAME);
+    // 1. Gravação primária nativa em workbook.settings (invisível, rápida e não cria aba!)
+    let savedInSettings = false;
+    try {
+      if (context.workbook.settings && serialized.length < 1_500_000) {
+        context.workbook.settings.add(WORKBOOK_SETTING_KEY, serialized);
+        await context.sync();
+        savedInSettings = true;
+      }
+    } catch {
+      savedInSettings = false;
     }
 
-    stateSheet.visibility = window.Excel!.SheetVisibility.veryHidden;
-    stateSheet.getUsedRangeOrNullObject().clear();
+    // 2. Gravação em aba VeryHidden _ExcelBI_State (fallback e compatibilidade)
+    //    Só tenta se workbook.settings não funcionou ou se precisar aplicar hideBaseSheetsInExcel
+    if (!savedInSettings) {
+      const sheets = context.workbook.worksheets;
+      let stateSheet = sheets.getItemOrNullObject(STATE_SHEET_NAME);
+      stateSheet.load('isNullObject');
+      await context.sync();
 
-    const chunks: string[][] = [];
-    for (let i = 0; i < serialized.length; i += CHUNK_SIZE) {
-      chunks.push([serialized.slice(i, i + CHUNK_SIZE)]);
-    }
-    if (chunks.length > 0) {
-      stateSheet.getRangeByIndexes(0, 0, chunks.length, 1).values = chunks;
+      if (stateSheet.isNullObject) {
+        stateSheet = sheets.add(STATE_SHEET_NAME);
+        await context.sync();
+      }
+
+      try {
+        stateSheet.visibility = window.Excel!.SheetVisibility.veryHidden;
+      } catch {
+        // Fallback para hidden se o workbook só tiver esta aba
+        stateSheet.visibility = window.Excel!.SheetVisibility.hidden;
+      }
+
+      const used = stateSheet.getUsedRangeOrNullObject(true);
+      used.load('isNullObject');
+      await context.sync();
+      if (!used.isNullObject) {
+        used.clear();
+      }
+
+      const chunks: string[][] = [];
+      for (let i = 0; i < serialized.length; i += CHUNK_SIZE) {
+        chunks.push([serialized.slice(i, i + CHUNK_SIZE)]);
+      }
+      if (chunks.length > 0) {
+        stateSheet.getRangeByIndexes(0, 0, chunks.length, 1).values = chunks;
+      }
+      await context.sync();
     }
 
     if (applyHiddenSheets && project.security.enabled && project.security.hideBaseSheetsInExcel) {
+      const sheets = context.workbook.worksheets;
       sheets.load('items/name');
       await context.sync();
       for (const ws of sheets.items) {
@@ -254,9 +285,8 @@ export async function saveProjectToExcelWorkbook(
           ws.visibility = window.Excel!.SheetVisibility.veryHidden;
         }
       }
+      await context.sync();
     }
-
-    await context.sync();
   });
 
   markInternalStateWrite();
@@ -373,27 +403,8 @@ export async function toggleBaseSheetsVisibilityInExcel(
 export async function loadProjectFromExcelWorkbook(): Promise<LoadedWorkbookState> {
   if (!isExcelHost()) return { found: false };
 
-  return window.Excel!.run(async (context) => {
-    const sheets = context.workbook.worksheets;
-    const stateSheet = sheets.getItemOrNullObject(STATE_SHEET_NAME);
-    stateSheet.load('isNullObject');
-    await context.sync();
-
-    if (stateSheet.isNullObject) {
-      return { found: false };
-    }
-
-    const used = stateSheet.getUsedRangeOrNullObject(true);
-    used.load('values,isNullObject');
-    await context.sync();
-
-    if (used.isNullObject || !used.values || used.values.length === 0) {
-      return { found: false };
-    }
-
-    const joined = used.values.map((row) => String(row[0] ?? '')).join('');
+  const parseSerializedState = (joined: string): LoadedWorkbookState => {
     if (!joined.trim()) return { found: false };
-
     try {
       const parsed = JSON.parse(joined) as {
         encrypted?: boolean;
@@ -419,8 +430,45 @@ export async function loadProjectFromExcelWorkbook(): Promise<LoadedWorkbookStat
     } catch {
       return { found: false };
     }
-
     return { found: false };
+  };
+
+  return window.Excel!.run(async (context) => {
+    // 1. Tenta primeiro ler de workbook.settings (rápido e nativo do arquivo .xlsx)
+    try {
+      if (context.workbook.settings) {
+        const setting = context.workbook.settings.getItemOrNullObject(WORKBOOK_SETTING_KEY);
+        setting.load('value,isNullObject');
+        await context.sync();
+        if (!setting.isNullObject && typeof setting.value === 'string' && setting.value.trim()) {
+          const fromSettings = parseSerializedState(setting.value);
+          if (fromSettings.found) return fromSettings;
+        }
+      }
+    } catch {
+      // Fallback para aba _ExcelBI_State
+    }
+
+    // 2. Fallback: lê da aba VeryHidden _ExcelBI_State (ex.: arquivos exportados pelo ExportModal)
+    const sheets = context.workbook.worksheets;
+    const stateSheet = sheets.getItemOrNullObject(STATE_SHEET_NAME);
+    stateSheet.load('isNullObject');
+    await context.sync();
+
+    if (stateSheet.isNullObject) {
+      return { found: false };
+    }
+
+    const used = stateSheet.getUsedRangeOrNullObject(true);
+    used.load('values,isNullObject');
+    await context.sync();
+
+    if (used.isNullObject || !used.values || used.values.length === 0) {
+      return { found: false };
+    }
+
+    const joined = used.values.map((row) => String(row[0] ?? '')).join('');
+    return parseSerializedState(joined);
   });
 }
 

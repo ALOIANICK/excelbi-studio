@@ -695,7 +695,12 @@ export const DashboardCanvas: React.FC<Props> = ({
                 top: widget.y,
                 width: widget.w,
                 height: widget.h,
-                zIndex: isSelected ? 40 : widget.zIndex || 2,
+                zIndex:
+                  pivotMenuWidgetId === widget.id
+                    ? 60
+                    : isSelected
+                      ? 40
+                      : widget.zIndex || 2,
                 backgroundColor: widget.style.backgroundColor || theme.surfaceColor,
                 border: isSelected
                   ? `2px solid ${theme.accentColor}`
@@ -754,7 +759,7 @@ export const DashboardCanvas: React.FC<Props> = ({
                       {pivotMenuWidgetId === widget.id && (
                         <div
                           onClick={(e) => e.stopPropagation()}
-                          className="absolute right-0 top-7 z-50 w-64 rounded-2xl border border-slate-700 bg-slate-950/98 p-2.5 shadow-2xl backdrop-blur-xl"
+                          className="absolute right-0 top-7 z-[70] w-64 rounded-2xl border border-slate-700 bg-slate-950/98 p-2.5 shadow-2xl backdrop-blur-xl"
                         >
                           <div className="mb-1.5 flex items-center justify-between px-1">
                             <span className="text-[10px] font-bold tracking-wider text-sky-400 uppercase">
@@ -886,24 +891,24 @@ export const DashboardCanvas: React.FC<Props> = ({
               </div>
 
               {/* 8-Point Resize Handles (all 4 edges + all 4 corners) */}
-              {editMode && (
+              {editMode && pivotMenuWidgetId !== widget.id && (
                 <>
                   {/* Edge handles */}
                   <div
                     onPointerDown={(e) => handlePointerDown(e, widget, 'resize', 'n')}
-                    className="absolute inset-x-3 -top-1 z-40 h-2 cursor-ns-resize"
+                    className="absolute inset-x-3 -top-1 z-20 h-2 cursor-ns-resize"
                   />
                   <div
                     onPointerDown={(e) => handlePointerDown(e, widget, 'resize', 's')}
-                    className="absolute inset-x-3 -bottom-1 z-40 h-2 cursor-ns-resize"
+                    className="absolute inset-x-3 -bottom-1 z-20 h-2 cursor-ns-resize"
                   />
                   <div
                     onPointerDown={(e) => handlePointerDown(e, widget, 'resize', 'w')}
-                    className="absolute inset-y-3 -left-1 z-40 w-2 cursor-ew-resize"
+                    className="absolute inset-y-3 -left-1 z-20 w-2 cursor-ew-resize"
                   />
                   <div
                     onPointerDown={(e) => handlePointerDown(e, widget, 'resize', 'e')}
-                    className="absolute inset-y-3 -right-1 z-40 w-2 cursor-ew-resize"
+                    className="absolute inset-y-3 -right-1 z-20 w-2 cursor-ew-resize"
                   />
 
                   {/* Corner handles */}
@@ -919,7 +924,7 @@ export const DashboardCanvas: React.FC<Props> = ({
                       key={c.dir}
                       onPointerDown={(e) => handlePointerDown(e, widget, 'resize', c.dir)}
                       title="Arraste para redimensionar"
-                      className={`absolute z-50 h-3 w-3 rounded-full border-2 border-white shadow transition-opacity ${c.pos} ${
+                      className={`absolute z-30 h-3 w-3 rounded-full border-2 border-white shadow transition-opacity ${c.pos} ${
                         isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-90'
                       }`}
                       style={{ backgroundColor: theme.accentColor }}

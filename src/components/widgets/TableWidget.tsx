@@ -165,23 +165,21 @@ export const TableWidget: React.FC<Props> = ({
         className="min-h-0 flex-1 overflow-auto rounded-lg border"
         style={{ borderColor: theme.surfaceBorder }}
       >
-        <table className="w-full border-collapse text-xs">
+        <table className="w-full border-separate border-spacing-0 text-xs">
           <thead>
-            <tr
-              className="sticky top-0 z-10"
-              style={{
-                backgroundColor: theme.mode === 'dark' ? 'rgba(12, 20, 36, 0.98)' : '#f1f5f9',
-                borderBottom: `1px solid ${theme.surfaceBorder}`,
-              }}
-            >
+            <tr>
               {columns.map((col) => (
                 <th
                   key={col}
                   onClick={() => toggleSort(col)}
-                  className={`cursor-pointer select-none px-3 py-2 font-semibold whitespace-nowrap hover:text-sky-400 ${
+                  className={`sticky top-0 z-20 cursor-pointer select-none px-3 py-2 font-semibold whitespace-nowrap hover:text-sky-400 ${
                     numericCols.has(col) ? 'text-right' : 'text-left'
                   }`}
-                  style={{ color: sortCol === col ? accent : theme.mutedTextColor }}
+                  style={{
+                    color: sortCol === col ? accent : theme.mutedTextColor,
+                    backgroundColor: theme.mode === 'dark' ? '#0d1729' : '#f1f5f9',
+                    borderBottom: `1px solid ${theme.surfaceBorder}`,
+                  }}
                 >
                   <span className="inline-flex items-center gap-1">
                     {col}
@@ -202,12 +200,11 @@ export const TableWidget: React.FC<Props> = ({
                 key={rIdx}
                 className="transition-colors hover:bg-sky-500/10"
                 style={{
-                  borderBottom: `1px solid ${theme.surfaceBorder}`,
                   backgroundColor:
                     rIdx % 2 === 1
                       ? theme.mode === 'dark'
-                        ? 'rgba(255,255,255,0.02)'
-                        : 'rgba(15,23,42,0.02)'
+                        ? 'rgba(255,255,255,0.025)'
+                        : 'rgba(15,23,42,0.025)'
                       : undefined,
                 }}
               >
@@ -256,6 +253,7 @@ export const TableWidget: React.FC<Props> = ({
                         color: isCrossSelected ? accent : theme.textColor,
                         fontWeight: isCrossSelected ? 700 : undefined,
                         backgroundColor: isCrossSelected ? `${accent}1f` : undefined,
+                        borderBottom: `1px solid ${theme.surfaceBorder}`,
                       }}
                     >
                       {isDataBar && (
@@ -278,20 +276,19 @@ export const TableWidget: React.FC<Props> = ({
           </tbody>
           {widget.tableShowTotals && (
             <tfoot>
-              <tr
-                className="sticky bottom-0 font-bold"
-                style={{
-                  backgroundColor: theme.mode === 'dark' ? 'rgba(12,20,36,0.98)' : '#f1f5f9',
-                  borderTop: `2px solid ${accent}55`,
-                }}
-              >
+              <tr className="font-bold">
                 {columns.map((col, idx) => (
                   <td
                     key={col}
-                    className={`px-3 py-2 whitespace-nowrap ${
+                    className={`sticky bottom-0 z-20 px-3 py-2 whitespace-nowrap ${
                       numericCols.has(col) ? 'text-right font-mono tabular-nums' : 'text-left'
                     }`}
-                    style={{ color: idx === 0 ? theme.textColor : accent }}
+                    style={{
+                      color: idx === 0 ? theme.textColor : accent,
+                      backgroundColor: theme.mode === 'dark' ? '#0b1526' : '#e8eef5',
+                      borderTop: `2px solid ${accent}66`,
+                      boxShadow: '0 -4px 10px rgba(0, 0, 0, 0.22)',
+                    }}
                   >
                     {idx === 0 && !numericCols.has(col)
                       ? 'Total'

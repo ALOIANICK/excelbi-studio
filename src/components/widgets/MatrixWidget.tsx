@@ -59,31 +59,40 @@ export const MatrixWidget: React.FC<Props> = ({
 
   return (
     <div className="h-full w-full overflow-auto rounded-lg border" style={{ borderColor: theme.surfaceBorder }}>
-      <table className="w-full border-collapse text-xs">
+      <table className="w-full border-separate border-spacing-0 text-xs">
         <thead>
-          <tr
-            className="sticky top-0 z-10"
-            style={{
-              backgroundColor: theme.mode === 'dark' ? 'rgba(15, 23, 42, 0.96)' : '#f8fafc',
-              borderBottom: `1px solid ${theme.surfaceBorder}`,
-            }}
-          >
-            <th className="px-3 py-2 text-left font-semibold" style={{ color: theme.mutedTextColor }}>
+          <tr>
+            <th
+              className="sticky top-0 z-20 px-3 py-2 text-left font-semibold"
+              style={{
+                color: theme.mutedTextColor,
+                backgroundColor: theme.mode === 'dark' ? '#0d1729' : '#f1f5f9',
+                borderBottom: `1px solid ${theme.surfaceBorder}`,
+              }}
+            >
               {rowField} {colField ? `\\ ${colField}` : ''}
             </th>
             {pivot.colHeaders.map((ch) => (
               <th
                 key={ch}
-                className="px-3 py-2 text-right font-semibold whitespace-nowrap"
-                style={{ color: theme.mutedTextColor }}
+                className="sticky top-0 z-20 px-3 py-2 text-right font-semibold whitespace-nowrap"
+                style={{
+                  color: theme.mutedTextColor,
+                  backgroundColor: theme.mode === 'dark' ? '#0d1729' : '#f1f5f9',
+                  borderBottom: `1px solid ${theme.surfaceBorder}`,
+                }}
               >
                 {ch}
               </th>
             ))}
             {widget.matrixShowTotals !== false && (
               <th
-                className="px-3 py-2 text-right font-bold whitespace-nowrap"
-                style={{ color: theme.textColor }}
+                className="sticky top-0 z-20 px-3 py-2 text-right font-bold whitespace-nowrap"
+                style={{
+                  color: theme.textColor,
+                  backgroundColor: theme.mode === 'dark' ? '#0d1729' : '#f1f5f9',
+                  borderBottom: `1px solid ${theme.surfaceBorder}`,
+                }}
               >
                 Total
               </th>
@@ -163,28 +172,40 @@ export const MatrixWidget: React.FC<Props> = ({
         </tbody>
         {widget.matrixShowTotals !== false && (
           <tfoot>
-            <tr
-              className="sticky bottom-0 font-bold"
-              style={{
-                backgroundColor: theme.mode === 'dark' ? 'rgba(15, 23, 42, 0.96)' : '#f1f5f9',
-                borderTop: `2px solid ${accent}55`,
-              }}
-            >
-              <td className="px-3 py-2" style={{ color: theme.textColor }}>
+            <tr className="font-bold">
+              <td
+                className="sticky bottom-0 z-20 px-3 py-2"
+                style={{
+                  color: theme.textColor,
+                  backgroundColor: theme.mode === 'dark' ? '#0b1526' : '#e8eef5',
+                  borderTop: `2px solid ${accent}66`,
+                  boxShadow: '0 -4px 10px rgba(0, 0, 0, 0.22)',
+                }}
+              >
                 Total Geral
               </td>
               {pivot.colHeaders.map((ch) => (
                 <td
                   key={ch}
-                  className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap"
-                  style={{ color: theme.textColor }}
+                  className="sticky bottom-0 z-20 px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap"
+                  style={{
+                    color: theme.textColor,
+                    backgroundColor: theme.mode === 'dark' ? '#0b1526' : '#e8eef5',
+                    borderTop: `2px solid ${accent}66`,
+                    boxShadow: '0 -4px 10px rgba(0, 0, 0, 0.22)',
+                  }}
                 >
                   {formatValue(pivot.colTotals[ch], widget.numberFormat)}
                 </td>
               ))}
               <td
-                className="px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap"
-                style={{ color: accent }}
+                className="sticky bottom-0 z-20 px-3 py-2 text-right font-mono tabular-nums whitespace-nowrap"
+                style={{
+                  color: accent,
+                  backgroundColor: theme.mode === 'dark' ? '#0b1526' : '#e8eef5',
+                  borderTop: `2px solid ${accent}66`,
+                  boxShadow: '0 -4px 10px rgba(0, 0, 0, 0.22)',
+                }}
               >
                 {formatValue(pivot.grandTotal, widget.numberFormat)}
               </td>

@@ -8,6 +8,8 @@ import {
   Database,
   Layout,
   Palette,
+  PanelRightClose,
+  PanelRightOpen,
   RotateCcw,
   Sliders,
   Sparkles,
@@ -28,6 +30,7 @@ import {
 import { DASHBOARD_THEMES, getThemeById } from '../engine/themes';
 import { buildPivotPatch, PIVOTABLE_VISUALS } from '../engine/widgetConverter';
 import { KPI_ICON_OPTIONS } from './widgets/KpiCardWidget';
+import { CustomSelect } from './CustomSelect';
 
 interface Props {
   project: DashboardProject;
@@ -67,6 +70,7 @@ export const PropertiesPanel: React.FC<Props> = ({
   onFocusFormulaBar,
 }) => {
   const [tab, setTab] = useState<InspectorTab>('data');
+  const [collapsed, setCollapsed] = useState(false);
   const activeTab: InspectorTab = selectedWidget ? tab : 'page';
 
   const integratedSheets = useMemo(
@@ -202,57 +206,116 @@ export const PropertiesPanel: React.FC<Props> = ({
       (s) => s.name === (selectedWidget?.analytics.targetSheet || selectedWidget?.sheetName),
     ) ?? currentSheet;
 
+  // Modo recolhido (barrinha lateral de 42px para liberar mais espaço no Canvas!)
+  if (collapsed) {
+    return (
+      <aside className="flex w-11 shrink-0 flex-col items-center gap-2 border-l border-slate-800 bg-slate-950/95 py-2.5 text-slate-300">
+        <button
+          type="button"
+          onClick={() => setCollapsed(false)}
+          title="Expandir painel lateral"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-800 bg-slate-900 text-sky-400 transition hover:border-sky-500/60 hover:text-white"
+        >
+          <PanelRightOpen className="h-4 w-4" />
+        </button>
+
+        <div className="my-1 h-px w-6 bg-slate-800" />
+
+        {(
+          [
+            { id: 'data' as InspectorTab, label: 'Dados', icon: Database, disabled: !selectedWidget },
+            { id: 'analytics' as InspectorTab, label: 'Analytics', icon: Activity, disabled: !selectedWidget },
+            { id: 'style' as InspectorTab, label: 'Estilo', icon: Sliders, disabled: !selectedWidget },
+            { id: 'page' as InspectorTab, label: 'Página', icon: Palette, disabled: false },
+          ] as const
+        ).map((item) => {
+          const Icon = item.icon;
+          const isAct = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              disabled={item.disabled}
+              title={`Abrir ${item.label}`}
+              onClick={() => {
+                setTab(item.id);
+                setCollapsed(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                isAct
+                  ? 'bg-indigo-600 text-white'
+                  : 'text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-30'
+              }`}
+            >
+              <Icon className="h-4 w-4" />
+            </button>
+          );
+        })}
+      </aside>
+    );
+  }
+
   return (
     <aside className="flex w-80 shrink-0 flex-col border-l border-slate-800 bg-slate-950/95 text-slate-100">
-      {/* Tabs */}
-      <div className="grid grid-cols-4 border-b border-slate-800 p-1.5 text-[11px] font-semibold">
+      {/* Tabs + Botão de Recuar */}
+      <div className="flex items-center gap-1 border-b border-slate-800 p-1.5 text-[11px] font-semibold">
         <button
-          onClick={() => setTab('data')}
-          disabled={!selectedWidget}
-          className={`flex flex-col items-center gap-1 rounded-lg py-1.5 transition ${
-            activeTab === 'data'
-              ? 'bg-indigo-600 text-white'
-              : 'text-slate-400 hover:bg-slate-800/70 disabled:opacity-35'
-          }`}
+          type="button"
+          onClick={() => setCollapsed(true)}
+          title="Recolher painel para ter mais espaço no Dashboard"
+          className="flex h-10 w-7 shrink-0 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-800 hover:text-white"
         >
-          <Database className="h-3.5 w-3.5" />
-          Dados
+          <PanelRightClose className="h-4 w-4" />
         </button>
-        <button
-          onClick={() => setTab('analytics')}
-          disabled={!selectedWidget}
-          className={`flex flex-col items-center gap-1 rounded-lg py-1.5 transition ${
-            activeTab === 'analytics'
-              ? 'bg-indigo-600 text-white'
-              : 'text-slate-400 hover:bg-slate-800/70 disabled:opacity-35'
-          }`}
-        >
-          <Activity className="h-3.5 w-3.5" />
-          Analytics
-        </button>
-        <button
-          onClick={() => setTab('style')}
-          disabled={!selectedWidget}
-          className={`flex flex-col items-center gap-1 rounded-lg py-1.5 transition ${
-            activeTab === 'style'
-              ? 'bg-indigo-600 text-white'
-              : 'text-slate-400 hover:bg-slate-800/70 disabled:opacity-35'
-          }`}
-        >
-          <Sliders className="h-3.5 w-3.5" />
-          Estilo
-        </button>
-        <button
-          onClick={() => setTab('page')}
-          className={`flex flex-col items-center gap-1 rounded-lg py-1.5 transition ${
-            activeTab === 'page'
-              ? 'bg-indigo-600 text-white'
-              : 'text-slate-400 hover:bg-slate-800/70'
-          }`}
-        >
-          <Palette className="h-3.5 w-3.5" />
-          Página
-        </button>
+        <div className="grid flex-1 grid-cols-4 gap-0.5">
+          <button
+            onClick={() => setTab('data')}
+            disabled={!selectedWidget}
+            className={`flex flex-col items-center gap-1 rounded-lg py-1.5 transition ${
+              activeTab === 'data'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-400 hover:bg-slate-800/70 disabled:opacity-35'
+            }`}
+          >
+            <Database className="h-3.5 w-3.5" />
+            Dados
+          </button>
+          <button
+            onClick={() => setTab('analytics')}
+            disabled={!selectedWidget}
+            className={`flex flex-col items-center gap-1 rounded-lg py-1.5 transition ${
+              activeTab === 'analytics'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-400 hover:bg-slate-800/70 disabled:opacity-35'
+            }`}
+          >
+            <Activity className="h-3.5 w-3.5" />
+            Analytics
+          </button>
+          <button
+            onClick={() => setTab('style')}
+            disabled={!selectedWidget}
+            className={`flex flex-col items-center gap-1 rounded-lg py-1.5 transition ${
+              activeTab === 'style'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-400 hover:bg-slate-800/70 disabled:opacity-35'
+            }`}
+          >
+            <Sliders className="h-3.5 w-3.5" />
+            Estilo
+          </button>
+          <button
+            onClick={() => setTab('page')}
+            className={`flex flex-col items-center gap-1 rounded-lg py-1.5 transition ${
+              activeTab === 'page'
+                ? 'bg-indigo-600 text-white'
+                : 'text-slate-400 hover:bg-slate-800/70'
+            }`}
+          >
+            <Palette className="h-3.5 w-3.5" />
+            Página
+          </button>
+        </div>
       </div>
 
       {/* Content */}
@@ -326,10 +389,15 @@ export const PropertiesPanel: React.FC<Props> = ({
 
                 <div>
                   <label className={labelClass}>Aba do Excel (Fonte)</label>
-                  <select
+                  <CustomSelect
                     value={selectedWidget.sheetName || currentSheet?.name || ''}
-                    onChange={(e) => {
-                      const nextSheet = integratedSheets.find((s) => s.name === e.target.value);
+                    options={integratedSheets.map((s) => ({
+                      value: s.name,
+                      label: s.name,
+                      badge: `${s.rows.length}L`,
+                    }))}
+                    onChange={(val) => {
+                      const nextSheet = integratedSheets.find((s) => s.name === val);
                       const firstStr =
                         nextSheet?.columns.find((c) => c.type === 'string')?.name ??
                         nextSheet?.columns[0]?.name;
@@ -338,21 +406,14 @@ export const PropertiesPanel: React.FC<Props> = ({
                         nextSheet?.columns[1]?.name ??
                         firstStr;
                       onUpdateWidget(selectedWidget.id, {
-                        sheetName: e.target.value,
+                        sheetName: val,
                         categoryField: firstStr,
                         valueField: firstNum,
                         slicerField: firstStr,
                         matrixRowField: firstStr,
                       });
                     }}
-                    className={selectClass}
-                  >
-                    {integratedSheets.map((s) => (
-                      <option key={s.id} value={s.name}>
-                        {s.name} ({s.rows.length} linhas)
-                      </option>
-                    ))}
-                  </select>
+                  />
                 </div>
 
                 {/* Slicer Fields */}
@@ -360,37 +421,36 @@ export const PropertiesPanel: React.FC<Props> = ({
                   <>
                     <div>
                       <label className={labelClass}>Coluna do Filtro</label>
-                      <select
+                      <CustomSelect
                         value={selectedWidget.slicerField || ''}
-                        onChange={(e) =>
-                          onUpdateWidget(selectedWidget.id, { slicerField: e.target.value })
+                        options={currentSheet.columns.map((c) => ({
+                          value: c.name,
+                          label: c.name,
+                          badge: c.type,
+                        }))}
+                        onChange={(val) =>
+                          onUpdateWidget(selectedWidget.id, { slicerField: val })
                         }
-                        className={selectClass}
-                      >
-                        {currentSheet.columns.map((c) => (
-                          <option key={c.name} value={c.name}>
-                            {c.name} ({c.type})
-                          </option>
-                        ))}
-                      </select>
+                      />
                     </div>
                     <div>
                       <label className={labelClass}>Estilo do Filtro</label>
-                      <select
+                      <CustomSelect
                         value={selectedWidget.slicerMode || 'buttons'}
-                        onChange={(e) =>
+                        searchable={false}
+                        options={[
+                          { value: 'dateRange', label: 'Filtro de Data (De / Até + Trimestres)' },
+                          { value: 'buttons', label: 'Botões / Chips Modernos' },
+                          { value: 'dropdown', label: 'Lista Suspensa (Dropdown)' },
+                          { value: 'list', label: 'Lista com Checkboxes' },
+                          { value: 'range', label: 'Slider Numérico (Intervalo)' },
+                        ]}
+                        onChange={(val) =>
                           onUpdateWidget(selectedWidget.id, {
-                            slicerMode: e.target.value as SlicerDisplayMode,
+                            slicerMode: val as SlicerDisplayMode,
                           })
                         }
-                        className={selectClass}
-                      >
-                        <option value="dateRange">Filtro de Data (De / Até + Trimestres)</option>
-                        <option value="buttons">Botões / Chips Modernos</option>
-                        <option value="dropdown">Lista Suspensa (Dropdown)</option>
-                        <option value="list">Lista com Checkboxes</option>
-                        <option value="range">Slider Numérico (Intervalo)</option>
-                      </select>
+                      />
                     </div>
                     <label className="flex items-center justify-between text-xs text-slate-300">
                       <span>Sincronizar em todas as páginas</span>
@@ -411,38 +471,36 @@ export const PropertiesPanel: React.FC<Props> = ({
                   <>
                     <div>
                       <label className={labelClass}>Linhas da Matriz</label>
-                      <select
+                      <CustomSelect
                         value={selectedWidget.matrixRowField || ''}
-                        onChange={(e) =>
-                          onUpdateWidget(selectedWidget.id, { matrixRowField: e.target.value })
+                        options={currentSheet.columns.map((c) => ({
+                          value: c.name,
+                          label: c.name,
+                          badge: c.type,
+                        }))}
+                        onChange={(val) =>
+                          onUpdateWidget(selectedWidget.id, { matrixRowField: val })
                         }
-                        className={selectClass}
-                      >
-                        {currentSheet.columns.map((c) => (
-                          <option key={c.name} value={c.name}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
+                      />
                     </div>
                     <div>
                       <label className={labelClass}>Colunas da Matriz (Pivô)</label>
-                      <select
+                      <CustomSelect
                         value={selectedWidget.matrixColField || ''}
-                        onChange={(e) =>
+                        options={[
+                          { value: '', label: '(Nenhuma — apenas totais)' },
+                          ...currentSheet.columns.map((c) => ({
+                            value: c.name,
+                            label: c.name,
+                            badge: c.type,
+                          })),
+                        ]}
+                        onChange={(val) =>
                           onUpdateWidget(selectedWidget.id, {
-                            matrixColField: e.target.value || undefined,
+                            matrixColField: val || undefined,
                           })
                         }
-                        className={selectClass}
-                      >
-                        <option value="">(Nenhuma — apenas totais)</option>
-                        {currentSheet.columns.map((c) => (
-                          <option key={c.name} value={c.name}>
-                            {c.name}
-                          </option>
-                        ))}
-                      </select>
+                      />
                     </div>
                   </>
                 )}
@@ -455,19 +513,17 @@ export const PropertiesPanel: React.FC<Props> = ({
                         <label className={labelClass}>
                           {selectedWidget.type === 'scatter' ? 'Eixo X (Numérico)' : 'Eixo / Categoria'}
                         </label>
-                        <select
+                        <CustomSelect
                           value={selectedWidget.categoryField || ''}
-                          onChange={(e) =>
-                            onUpdateWidget(selectedWidget.id, { categoryField: e.target.value })
+                          options={currentSheet.columns.map((c) => ({
+                            value: c.name,
+                            label: c.name,
+                            badge: c.type,
+                          }))}
+                          onChange={(val) =>
+                            onUpdateWidget(selectedWidget.id, { categoryField: val })
                           }
-                          className={selectClass}
-                        >
-                          {currentSheet.columns.map((c) => (
-                            <option key={c.name} value={c.name}>
-                              {c.name} ({c.type})
-                            </option>
-                          ))}
-                        </select>
+                        />
                       </div>
                     )}
 
@@ -476,109 +532,109 @@ export const PropertiesPanel: React.FC<Props> = ({
                         <label className={labelClass}>
                           {selectedWidget.type === 'scatter' ? 'Eixo Y (Numérico)' : 'Valor / Métrica'}
                         </label>
-                        <select
+                        <CustomSelect
                           value={selectedWidget.valueField || ''}
-                          onChange={(e) =>
-                            onUpdateWidget(selectedWidget.id, { valueField: e.target.value })
+                          options={currentSheet.columns.map((c) => ({
+                            value: c.name,
+                            label: c.name,
+                            badge: c.type,
+                          }))}
+                          onChange={(val) =>
+                            onUpdateWidget(selectedWidget.id, { valueField: val })
                           }
-                          className={selectClass}
-                        >
-                          {currentSheet.columns.map((c) => (
-                            <option key={c.name} value={c.name}>
-                              {c.name} ({c.type})
-                            </option>
-                          ))}
-                        </select>
+                        />
                       </div>
                     )}
 
                     {selectedWidget.type === 'combo' && (
                       <div>
                         <label className={labelClass}>Série Secundária (Linha)</label>
-                        <select
+                        <CustomSelect
                           value={selectedWidget.secondaryValueField || ''}
-                          onChange={(e) =>
+                          options={[
+                            { value: '', label: 'Nenhuma' },
+                            ...currentSheet.columns.map((c) => ({
+                              value: c.name,
+                              label: c.name,
+                              badge: c.type,
+                            })),
+                          ]}
+                          onChange={(val) =>
                             onUpdateWidget(selectedWidget.id, {
-                              secondaryValueField: e.target.value || undefined,
+                              secondaryValueField: val || undefined,
                             })
                           }
-                          className={selectClass}
-                        >
-                          <option value="">Nenhuma</option>
-                          {currentSheet.columns.map((c) => (
-                            <option key={c.name} value={c.name}>
-                              {c.name}
-                            </option>
-                          ))}
-                        </select>
+                        />
                       </div>
                     )}
 
                     {['bar', 'horizontalBar', 'line', 'area'].includes(selectedWidget.type) && (
                       <div>
                         <label className={labelClass}>Quebrar por Legenda / Série (opcional)</label>
-                        <select
+                        <CustomSelect
                           value={selectedWidget.seriesField || ''}
-                          onChange={(e) =>
+                          options={[
+                            { value: '', label: 'Nenhuma (Série única)' },
+                            ...currentSheet.columns
+                              .filter((c) => c.name !== selectedWidget.categoryField)
+                              .map((c) => ({
+                                value: c.name,
+                                label: c.name,
+                                badge: c.type,
+                              })),
+                          ]}
+                          onChange={(val) =>
                             onUpdateWidget(selectedWidget.id, {
-                              seriesField: e.target.value || undefined,
+                              seriesField: val || undefined,
                             })
                           }
-                          className={selectClass}
-                        >
-                          <option value="">Nenhuma (Série única)</option>
-                          {currentSheet.columns
-                            .filter((c) => c.name !== selectedWidget.categoryField)
-                            .map((c) => (
-                              <option key={c.name} value={c.name}>
-                                {c.name}
-                              </option>
-                            ))}
-                        </select>
+                        />
                       </div>
                     )}
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
                         <label className={labelClass}>Agregação</label>
-                        <select
+                        <CustomSelect
                           value={selectedWidget.aggregation}
-                          onChange={(e) =>
+                          searchable={false}
+                          options={[
+                            { value: 'sum', label: 'Soma' },
+                            { value: 'avg', label: 'Média' },
+                            { value: 'count', label: 'Contagem' },
+                            { value: 'countDistinct', label: 'Distintos' },
+                            { value: 'min', label: 'Mínimo' },
+                            { value: 'max', label: 'Máximo' },
+                            { value: 'median', label: 'Mediana' },
+                          ]}
+                          onChange={(val) =>
                             onUpdateWidget(selectedWidget.id, {
-                              aggregation: e.target.value as AggregationType,
+                              aggregation: val as AggregationType,
                             })
                           }
-                          className={selectClass}
-                        >
-                          <option value="sum">Soma</option>
-                          <option value="avg">Média</option>
-                          <option value="count">Contagem</option>
-                          <option value="countDistinct">Distintos</option>
-                          <option value="min">Mínimo</option>
-                          <option value="max">Máximo</option>
-                          <option value="median">Mediana</option>
-                        </select>
+                        />
                       </div>
 
                       <div>
                         <label className={labelClass}>Formato</label>
-                        <select
+                        <CustomSelect
                           value={selectedWidget.numberFormat}
-                          onChange={(e) =>
+                          searchable={false}
+                          options={[
+                            { value: 'auto', label: 'Automático' },
+                            { value: 'currency-brl', label: 'Moeda (R$)' },
+                            { value: 'currency-usd', label: 'Dólar (US$)' },
+                            { value: 'percent', label: 'Percentual (%)' },
+                            { value: 'compact', label: 'Compacto (K/M)' },
+                            { value: 'integer', label: 'Inteiro' },
+                            { value: 'decimal2', label: '2 Decimais' },
+                          ]}
+                          onChange={(val) =>
                             onUpdateWidget(selectedWidget.id, {
-                              numberFormat: e.target.value as NumberFormatType,
+                              numberFormat: val as NumberFormatType,
                             })
                           }
-                          className={selectClass}
-                        >
-                          <option value="auto">Automático</option>
-                          <option value="currency-brl">Moeda (R$)</option>
-                          <option value="currency-usd">Dólar (US$)</option>
-                          <option value="percent">Percentual (%)</option>
-                          <option value="compact">Compacto (K/M)</option>
-                          <option value="integer">Inteiro</option>
-                          <option value="decimal2">2 Decimais</option>
-                        </select>
+                        />
                       </div>
                     </div>
 
@@ -586,20 +642,21 @@ export const PropertiesPanel: React.FC<Props> = ({
                       <div className="grid grid-cols-2 gap-2">
                         <div>
                           <label className={labelClass}>Ordenação</label>
-                          <select
+                          <CustomSelect
                             value={selectedWidget.sortBy || 'none'}
-                            onChange={(e) =>
+                            searchable={false}
+                            options={[
+                              { value: 'none', label: 'Original' },
+                              { value: 'value-desc', label: 'Maior → Menor' },
+                              { value: 'value-asc', label: 'Menor → Maior' },
+                              { value: 'label-asc', label: 'A → Z' },
+                            ]}
+                            onChange={(val) =>
                               onUpdateWidget(selectedWidget.id, {
-                                sortBy: e.target.value as DashboardWidget['sortBy'],
+                                sortBy: val as DashboardWidget['sortBy'],
                               })
                             }
-                            className={selectClass}
-                          >
-                            <option value="none">Original</option>
-                            <option value="value-desc">Maior → Menor</option>
-                            <option value="value-asc">Menor → Maior</option>
-                            <option value="label-asc">A → Z / Cronológica</option>
-                          </select>
+                          />
                         </div>
                         <div>
                           <label className={labelClass}>Top N</label>
@@ -768,60 +825,53 @@ export const PropertiesPanel: React.FC<Props> = ({
                       <div className="grid grid-cols-2 gap-2">
                         <div>
                           <label className={labelClass}>Ordenar por Coluna</label>
-                          <select
+                          <CustomSelect
                             value={selectedWidget.tableSortColumn || ''}
-                            onChange={(e) =>
+                            options={[
+                              { value: '', label: 'Ordem Original' },
+                              ...activeCols.map((c) => ({ value: c, label: c })),
+                            ]}
+                            onChange={(val) =>
                               onUpdateWidget(selectedWidget.id, {
-                                tableSortColumn: e.target.value || undefined,
+                                tableSortColumn: val || undefined,
                               })
                             }
-                            className={selectClass}
-                          >
-                            <option value="">Ordem Original</option>
-                            {activeCols.map((c) => (
-                              <option key={c} value={c}>
-                                {c}
-                              </option>
-                            ))}
-                          </select>
+                          />
                         </div>
                         <div>
                           <label className={labelClass}>Direção</label>
-                          <select
+                          <CustomSelect
                             value={selectedWidget.tableSortDir || 'desc'}
-                            onChange={(e) =>
+                            searchable={false}
+                            options={[
+                              { value: 'desc', label: 'Maior → Menor' },
+                              { value: 'asc', label: 'Menor → Maior' },
+                            ]}
+                            onChange={(val) =>
                               onUpdateWidget(selectedWidget.id, {
-                                tableSortDir: e.target.value as 'asc' | 'desc',
+                                tableSortDir: val as 'asc' | 'desc',
                               })
                             }
-                            className={selectClass}
-                          >
-                            <option value="desc">Maior → Menor (Z-A)</option>
-                            <option value="asc">Menor → Maior (A-Z)</option>
-                          </select>
+                          />
                         </div>
                       </div>
 
                       <div>
                         <label className={labelClass}>Coluna com Barra de Dados</label>
-                        <select
+                        <CustomSelect
                           value={selectedWidget.tableDataBarColumn || ''}
-                          onChange={(e) =>
+                          options={[
+                            { value: '', label: 'Nenhuma' },
+                            ...currentSheet.columns
+                              .filter((c) => c.type === 'number')
+                              .map((c) => ({ value: c.name, label: c.name })),
+                          ]}
+                          onChange={(val) =>
                             onUpdateWidget(selectedWidget.id, {
-                              tableDataBarColumn: e.target.value || undefined,
+                              tableDataBarColumn: val || undefined,
                             })
                           }
-                          className={selectClass}
-                        >
-                          <option value="">Nenhuma</option>
-                          {currentSheet.columns
-                            .filter((c) => c.type === 'number')
-                            .map((c) => (
-                              <option key={c.name} value={c.name}>
-                                {c.name}
-                              </option>
-                            ))}
-                        </select>
+                        />
                       </div>
                       <label className="flex items-center justify-between text-xs text-slate-300">
                         <span>Exibir Rodapé de Totais</span>
