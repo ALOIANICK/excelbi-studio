@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   BarChart3,
   Calendar,
+  ClipboardPaste,
   Copy,
   Database,
   Filter,
@@ -60,6 +61,8 @@ interface Props {
   onQuickAddWidget?: (type: WidgetType, preset?: 'dateRange') => void;
   onOpenDataSources?: () => void;
   onLoadDemoTemplate?: () => void;
+  onPasteLayout?: () => void;
+  hasCopiedLayout?: boolean;
   onSelectTheme?: (themeId: string) => void;
   syncingExcel?: boolean;
 }
@@ -298,6 +301,8 @@ export const DashboardCanvas: React.FC<Props> = ({
   onQuickAddWidget,
   onOpenDataSources,
   onLoadDemoTemplate,
+  onPasteLayout,
+  hasCopiedLayout,
   onSelectTheme,
   syncingExcel,
 }) => {
@@ -628,6 +633,20 @@ export const DashboardCanvas: React.FC<Props> = ({
                   <span>Escolher Abas</span>
                 </button>
               </div>
+
+              {hasCopiedLayout && onPasteLayout && (
+                <div className="mt-5">
+                  <button
+                    type="button"
+                    onClick={onPasteLayout}
+                    className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-lg transition hover:brightness-110"
+                    style={{ backgroundColor: theme.accentColor }}
+                  >
+                    <ClipboardPaste className="h-4 w-4" />
+                    Colar Layout Copiado de Outro Arquivo
+                  </button>
+                </div>
+              )}
 
               {onLoadDemoTemplate && (
                 <div className="mt-5 border-t pt-4" style={{ borderColor: theme.surfaceBorder }}>

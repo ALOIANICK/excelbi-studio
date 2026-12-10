@@ -15,6 +15,12 @@ import {
 } from '../../services/cryptoService';
 import { createInitialProject } from '../../data/sampleWorkbook';
 import { stripUnusedColumnsForDashOnly } from '../../services/workbookIO';
+import {
+  applyLayoutTemplateToProject,
+  buildLayoutTemplate,
+  parseLayoutTemplate,
+} from '../../services/layoutClipboard';
+import { generateStandaloneHtml } from '../../services/htmlExporter';
 import { buildPivotPatch } from '../widgetConverter';
 import { DEFAULT_ANALYTICS, DEFAULT_WIDGET_STYLE, DashboardWidget, WorkbookSheet } from '../../types/dashboard';
 
@@ -203,5 +209,100 @@ describe('AES-256-GCM Crypto & Password Verification', () => {
     expect(decrypted).toEqual(secretPayload);
 
     await expect(decryptJsonPayload(env, 'SenhaErrada')).rejects.toThrow();
+  });
+});
+
+describe('Layout Clipboard (Copy & Paste between Workbooks)', () => {
+  it('copies layout cleanly and remaps sheets/columns onto a different workbook while keeping destination data & security', () => {
+    const sourceProj = createInitialProject();
+    const tpl = buildLayoutTemplate(sourceProj);
+    const parsed = parseLayoutTemplate(JSON.stringify(tpl));
+    expect(parsed).not.toBeNull();
+    expect(parsed!.pages.length).toBe(sourceProj.pages.length);
+
+    // Destination workbook has different sheet name ("BaseVendas"), slightly different column casing, and its own password
+    const destRows = [
+      { data: '2026-01-15', mes: '2026-01', regiao: 'Sul', categoria: 'Cloud BI', receita: 9999, lucro: 3333, pedidos: 10 },
+    ];
+    const destProject = {
+      ...createInitialProject(),
+      id: 'dest-id',
+      name: 'Outro Arquivo.xlsx',
+      pages: [
+        {
+          id: 'empty-page',
+          name: 'Início',
+          icon: 'LayoutDashboard',
+          widgets: [],
+        },
+      ],
+      activePageId: 'empty-page',
+      sheets: [
+        {
+          id: 'dest-s1',
+          name: 'BaseVendas',
+          columns: inferSheetColumns(destRows),
+          rows: destRows,
+          integrated: true,
+        },
+      ],
+      security: {
+        enabled: true,
+        applyToWithBases: true,
+        applyToDashOnly: true,
+        lockTitle: 'Senha do Destino',
+        lockSubtitle: 'Mantida!',
+        hideBaseSheetsInExcel: true,
+        passwordSalt: 'abc',
+        passwordVerifier: 'xyz',
+      },
+    };
+
+    const pasted = applyLayoutTemplateToProject(destProject, parsed!);
+    const totalWidgets = pasted.pages.reduce((acc, p) => acc + p.widgets.length, 0);
+    expect(totalWidgets).toBeGreaterThan(5);
+    // Destination sheets & security are preserved intact
+    expect(pasted.sheets).toHaveLength(1);
+    expect(pasted.sheets[0].name).toBe('BaseVendas');
+    expect(pasted.sheets[0].rows[0].receita).toBe(9999);
+    expect(pasted.security.enabled).toBe(true);
+    expect(pasted.security.lockTitle).toBe('Senha do Destino');
+    // Widgets were remapped to destination sheet and case-matched column names
+    const kpi = pasted.pages[0].widgets.find((w) => w.type === 'kpi');
+    expect(kpi?.sheetName).toBe('BaseVendas');
+    expect(kpi?.excelFormula).toContain('BaseVendas[');
+  });
+});
+
+describe('Standalone HTML Exporter Parity & Syntax Validation', () => {
+  const extractRuntimeScript = (html: string): string => {
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    expect(scripts.length).toBeGreaterThan(0);
+    return scripts[scripts.length - 1][1];
+  };
+
+  it('generates syntactically valid JS for unencrypted Dash-Only standalone HTML', async () => {
+    const proj = createInitialProject();
+    const html = await generateStandaloneHtml(proj, { includeRawSheets: false });
+    expect(html.toLowerCase()).toContain('<!doctype html>');
+    expect(html).toContain('"encrypted":false');
+    const scriptBody = extractRuntimeScript(html);
+    // Compile the embedded JS to catch any template-escaping or syntax error!
+    expect(() => new Function(scriptBody)).not.toThrow();
+  });
+
+  it('generates syntactically valid JS and encrypts payload when password is enabled', async () => {
+    const proj = createInitialProject();
+    proj.security.enabled = true;
+    proj.security.applyToDashOnly = true;
+    proj.security.applyToWithBases = true;
+    const html = await generateStandaloneHtml(proj, {
+      includeRawSheets: true,
+      password: 'TesteHTML2026!',
+    });
+    expect(html).toContain('"encrypted":true');
+    expect(html).not.toContain('Cloud BI');
+    const scriptBody = extractRuntimeScript(html);
+    expect(() => new Function(scriptBody)).not.toThrow();
   });
 });

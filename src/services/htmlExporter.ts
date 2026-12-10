@@ -31,25 +31,28 @@ export async function generateStandaloneHtml(
   const shouldEncrypt =
     project.security.enabled &&
     Boolean(options.password) &&
-    project.security.applyToDashOnly;
+    (options.includeRawSheets
+      ? project.security.applyToWithBases
+      : project.security.applyToDashOnly);
 
-  const payloadWrapper = shouldEncrypt && options.password
-    ? {
-        encrypted: true,
-        security: {
-          lockTitle: project.security.lockTitle,
-          lockSubtitle: project.security.lockSubtitle,
-          hint: project.security.hint,
-        },
-        envelope: await encryptJsonPayload(
-          { project: trimmedProject, theme, background: bg },
-          options.password,
-        ),
-      }
-    : {
-        encrypted: false,
-        data: { project: trimmedProject, theme, background: bg },
-      };
+  const payloadWrapper =
+    shouldEncrypt && options.password
+      ? {
+          encrypted: true,
+          security: {
+            lockTitle: project.security.lockTitle,
+            lockSubtitle: project.security.lockSubtitle,
+            hint: project.security.hint,
+          },
+          envelope: await encryptJsonPayload(
+            { project: trimmedProject, theme, background: bg },
+            options.password,
+          ),
+        }
+      : {
+          encrypted: false,
+          data: { project: trimmedProject, theme, background: bg },
+        };
 
   const payloadJson = escapeScriptClose(JSON.stringify(payloadWrapper));
   const safeEcharts = escapeScriptClose(echartsRaw);
@@ -65,41 +68,59 @@ export async function generateStandaloneHtml(
 *{box-sizing:border-box;margin:0;padding:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
 html,body{width:100%;height:100%;overflow:hidden;background:#090d16;color:#f8fafc}
 #app{width:100%;height:100%;display:flex;position:relative;overflow:hidden}
-.lock-screen{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at top,#1e1b4b 0%,#090d16 70%)}
-.lock-card{width:100%;max-width:420px;background:rgba(15,23,42,.92);border:1px solid rgba(148,163,184,.22);border-radius:20px;padding:32px;box-shadow:0 25px 60px rgba(0,0,0,.6);backdrop-filter:blur(16px);text-align:center}
-.lock-badge{width:58px;height:58px;margin:0 auto 16px;border-radius:16px;background:linear-gradient(135deg,#6366f1,#22d3ee);display:flex;align-items:center;justify-content:center;font-size:26px}
+::-webkit-scrollbar{width:7px;height:7px}
+::-webkit-scrollbar-track{background:rgba(15,23,42,.22)}
+::-webkit-scrollbar-thumb{background:rgba(148,163,184,.36);border-radius:999px}
+.lock-screen{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at top,#1e1b4b 0%,#090d16 70%);padding:16px}
+.lock-card{width:100%;max-width:420px;background:rgba(15,23,42,.92);border:1px solid rgba(148,163,184,.22);border-radius:22px;padding:32px;box-shadow:0 25px 60px rgba(0,0,0,.6);backdrop-filter:blur(16px);text-align:center}
+.lock-badge{width:58px;height:58px;margin:0 auto 16px;border-radius:16px;background:linear-gradient(135deg,#005a9c,#009fe3);display:flex;align-items:center;justify-content:center;font-size:26px}
 .lock-title{font-size:22px;font-weight:700;margin-bottom:6px;color:#f8fafc}
 .lock-sub{font-size:13px;color:#94a3b8;margin-bottom:22px}
 .lock-input{width:100%;padding:12px 14px;border-radius:12px;border:1px solid rgba(148,163,184,.28);background:rgba(2,6,23,.8);color:#fff;font-size:15px;outline:none;margin-bottom:12px}
-.lock-input:focus{border-color:#6366f1;box-shadow:0 0 0 3px rgba(99,102,241,.25)}
-.lock-btn{width:100%;padding:12px;border-radius:12px;border:none;background:linear-gradient(135deg,#6366f1,#4f46e5);color:#fff;font-weight:600;font-size:14px;cursor:pointer}
+.lock-input:focus{border-color:#009fe3;box-shadow:0 0 0 3px rgba(0,159,227,.25)}
+.lock-btn{width:100%;padding:12px;border-radius:12px;border:none;background:linear-gradient(135deg,#005a9c,#009fe3);color:#fff;font-weight:600;font-size:14px;cursor:pointer}
 .lock-btn:hover{filter:brightness(1.1)}
 .lock-err{color:#fb7185;font-size:12px;margin-top:10px;min-height:18px}
 .lock-hint{color:#94a3b8;font-size:12px;margin-top:8px}
 .nav-sidebar{flex-shrink:0;display:flex;flex-direction:column;padding:16px 12px;gap:6px;border-right:1px solid rgba(148,163,184,.16);backdrop-filter:blur(14px);z-index:20}
 .nav-topbar{width:100%;display:flex;align-items:center;justify-content:space-between;padding:10px 20px;border-bottom:1px solid rgba(148,163,184,.16);backdrop-filter:blur(14px);z-index:20;gap:12px;flex-wrap:wrap}
-.nav-pills{position:fixed;left:50%;transform:translateX(-50%);z-index:30;display:flex;gap:6px;padding:6px;border-radius:999px;border:1px solid rgba(148,163,184,.22);backdrop-filter:blur(16px);box-shadow:0 12px 32px rgba(0,0,0,.35)}
-.nav-btn{border:none;background:transparent;color:inherit;padding:9px 12px;border-radius:10px;cursor:pointer;font-size:13px;font-weight:500;display:flex;align-items:center;gap:8px;opacity:.78;transition:.15s;text-align:left}
-.nav-btn:hover{opacity:1;background:rgba(148,163,184,.12)}
-.nav-btn.active{opacity:1;font-weight:600;color:#fff}
-.canvas-wrap{flex:1;overflow:auto;position:relative;padding:18px}
-.canvas-stage{position:relative;min-width:1240px;min-height:820px;margin:0 auto}
+.nav-pills{position:fixed;left:50%;transform:translateX(-50%);z-index:35;display:flex;gap:6px;padding:6px;border-radius:999px;border:1px solid rgba(148,163,184,.22);backdrop-filter:blur(16px);box-shadow:0 12px 32px rgba(0,0,0,.35)}
+.nav-btn{border:none;background:transparent;color:inherit;padding:9px 12px;border-radius:10px;cursor:pointer;font-size:12px;font-weight:500;display:flex;align-items:center;gap:8px;opacity:.8;transition:.15s;text-align:left}
+.nav-btn:hover{opacity:1;background:rgba(148,163,184,.14)}
+.nav-btn.active{opacity:1;font-weight:700;color:#fff}
+.canvas-wrap{flex:1;overflow:auto;position:relative;padding:10px}
+.canvas-bg-img{position:fixed;inset:0;background-size:cover;background-position:center;pointer-events:none;z-index:0}
+.canvas-pattern{position:absolute;inset:0;pointer-events:none;z-index:0}
+.canvas-stage{position:relative;margin:0 auto;z-index:1}
 .widget-card{position:absolute;display:flex;flex-direction:column;overflow:hidden;backdrop-filter:blur(12px);transition:box-shadow .15s}
-.widget-hdr{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;gap:8px}
-.widget-title{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.widget-sub{font-size:11px;opacity:.68}
-.widget-body{flex:1;min-height:0;position:relative;overflow:auto}
-.kpi-val{font-size:32px;font-weight:800;letter-spacing:-.02em;line-height:1.15}
-.kpi-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:3px 8px;border-radius:999px;margin-top:8px}
-.stat-pill{font-size:10px;padding:3px 8px;border-radius:999px;background:rgba(99,102,241,.18);border:1px solid rgba(99,102,241,.35);white-space:nowrap}
-table.bi-tbl{width:100%;border-collapse:collapse;font-size:12px}
-table.bi-tbl th,table.bi-tbl td{padding:7px 9px;border-bottom:1px solid rgba(148,163,184,.14);text-align:left;white-space:nowrap}
-table.bi-tbl th{font-weight:600;opacity:.8;position:sticky;top:0;backdrop-filter:blur(8px)}
-table.bi-tbl td.num,table.bi-tbl th.num{text-align:right}
-.slicer-chip{padding:5px 10px;border-radius:8px;border:1px solid rgba(148,163,184,.25);background:transparent;color:inherit;font-size:12px;cursor:pointer}
-.slicer-chip.active{background:#6366f1;color:#fff;border-color:#6366f1}
-.filter-banner{position:fixed;bottom:14px;right:18px;z-index:40;display:none;align-items:center;gap:8px;padding:8px 14px;border-radius:999px;background:rgba(15,23,42,.92);border:1px solid rgba(99,102,241,.5);color:#fff;font-size:12px;box-shadow:0 10px 25px rgba(0,0,0,.4)}
-.filter-banner button{background:#6366f1;color:#fff;border:none;padding:4px 10px;border-radius:999px;cursor:pointer;font-size:11px;font-weight:600}
+.widget-hdr{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:8px;gap:8px;flex-shrink:0}
+.widget-title{font-size:13px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:-.01em}
+.widget-sub{font-size:10px;opacity:.7;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.widget-body{flex:1;min-height:0;position:relative;overflow:hidden;display:flex;flex-direction:column}
+.kpi-val{font-size:28px;font-weight:800;letter-spacing:-.02em;line-height:1.15}
+.kpi-badge{display:inline-flex;align-items:center;gap:4px;font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px}
+.stat-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;flex-shrink:0}
+.stat-pill{font-size:10px;padding:2px 8px;border-radius:999px;background:rgba(245,158,11,.14);border:1px solid rgba(245,158,11,.35);color:#fcd34d;white-space:nowrap;display:inline-flex;align-items:center;gap:6px}
+.stat-pill.light{background:rgba(245,158,11,.15);border-color:rgba(217,119,6,.45);color:#92400e}
+.stat-pill-out{background:rgba(244,63,94,.16);border-color:rgba(244,63,94,.4);color:#fda4af}
+.stat-pill-out.light{background:rgba(244,63,94,.12);border-color:rgba(225,29,72,.38);color:#be123c}
+.tbl-toolbar{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-shrink:0}
+.tbl-search{flex:1;padding:5px 9px;border-radius:8px;border:1px solid rgba(148,163,184,.24);background:rgba(2,6,23,.25);color:inherit;font-size:11px;outline:none}
+.tbl-btn{padding:5px 8px;border-radius:8px;border:1px solid rgba(148,163,184,.24);background:transparent;color:inherit;font-size:11px;cursor:pointer}
+.tbl-btn:hover{background:rgba(148,163,184,.14)}
+.tbl-scroll{flex:1;min-height:0;overflow:auto;border-radius:8px;border:1px solid rgba(148,163,184,.16)}
+table.bi-tbl{width:100%;border-collapse:separate;border-spacing:0;font-size:12px}
+table.bi-tbl th,table.bi-tbl td{padding:7px 10px;text-align:left;white-space:nowrap}
+table.bi-tbl th{font-weight:600;position:sticky;top:0;z-index:20;cursor:pointer;user-select:none}
+table.bi-tbl td.num,table.bi-tbl th.num{text-align:right;font-variant-numeric:tabular-nums}
+table.bi-tbl tfoot td{position:sticky;bottom:0;z-index:20;font-weight:700;box-shadow:0 -4px 10px rgba(0,0,0,.22)}
+.slicer-chip{padding:4px 9px;border-radius:8px;border:1px solid rgba(148,163,184,.26);background:transparent;color:inherit;font-size:11px;font-weight:500;cursor:pointer;transition:.12s}
+.slicer-chip:hover{opacity:1}
+.slicer-chip.active{color:#fff}
+.slicer-preset{padding:2px 6px;border-radius:6px;border:1px solid rgba(148,163,184,.24);background:transparent;color:inherit;font-size:10px;font-weight:600;cursor:pointer;white-space:nowrap}
+.slicer-preset.active{color:#fff}
+.filter-banner{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:60;display:none;align-items:center;gap:10px;padding:7px 14px;border-radius:999px;background:rgba(9,16,29,.95);border:1px solid rgba(0,159,227,.55);color:#fff;font-size:12px;box-shadow:0 12px 30px rgba(0,0,0,.45);backdrop-filter:blur(10px)}
+.filter-banner button{background:#009fe3;color:#fff;border:none;padding:4px 10px;border-radius:999px;cursor:pointer;font-size:11px;font-weight:700}
 </style>
 </head>
 <body>
@@ -125,8 +146,18 @@ const state = {
   activePageId: null,
   filters: [],
   crossFilter: null,
-  charts: []
+  charts: [],
+  tableUi: {},
+  slicerSearch: {}
 };
+
+function escHtml(s){
+  return String(s == null ? '' : s)
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;');
+}
 
 function b64ToBytes(b64){
   const bin = atob(b64);
@@ -136,6 +167,9 @@ function b64ToBytes(b64){
 }
 
 async function decryptEnvelope(env, password){
+  if(!window.crypto || !window.crypto.subtle){
+    throw new Error('WebCrypto indisponível neste contexto');
+  }
   const enc = new TextEncoder();
   const baseKey = await crypto.subtle.importKey('raw', enc.encode(password), {name:'PBKDF2'}, false, ['deriveKey']);
   const key = await crypto.subtle.deriveKey(
@@ -148,6 +182,7 @@ async function decryptEnvelope(env, password){
 
 function toNum(v){
   if(typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  if(typeof v === 'boolean') return v ? 1 : 0;
   if(v == null || v === '') return 0;
   const s = String(v).trim().replace(/^R\\$\\s*/i,'').replace(/\\s+/g,'');
   if(/^-?\\d{1,3}(\\.\\d{3})+(,\\d+)?$/.test(s)) return Number(s.replace(/\\./g,'').replace(',','.')) || 0;
@@ -156,8 +191,32 @@ function toNum(v){
   return Number.isFinite(n) ? (s.endsWith('%') ? n/100 : n) : 0;
 }
 
+function isNumVal(v){
+  if(typeof v === 'number') return Number.isFinite(v);
+  if(typeof v !== 'string') return false;
+  const s = v.trim();
+  return s !== '' && Number.isFinite(Number(s.replace(',','.')));
+}
+
+function toIsoDate(v){
+  if(v == null || v === '') return null;
+  const s = String(v).trim();
+  const iso = s.match(/^(\\d{4})-(\\d{2})-(\\d{2})/);
+  if(iso) return iso[1]+'-'+iso[2]+'-'+iso[3];
+  const br = s.match(/^(\\d{2})\\/(\\d{2})\\/(\\d{4})$/);
+  if(br) return br[3]+'-'+br[2]+'-'+br[1];
+  if(typeof v === 'number' && v > 29000 && v < 75000){
+    const d = new Date((v - 25569) * 86400 * 1000);
+    if(!Number.isNaN(d.getTime())) return d.toISOString().slice(0,10);
+  }
+  const t = Date.parse(s);
+  if(!Number.isNaN(t)) return new Date(t).toISOString().slice(0,10);
+  return null;
+}
+
 function fmtVal(v, fmt){
   if(v == null) return '—';
+  if(typeof v === 'boolean') return v ? 'Sim' : 'Não';
   if(typeof v === 'string') return v;
   if(!Number.isFinite(v)) return '—';
   if(fmt === 'currency-brl') return v.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:Math.abs(v)>=1000?0:2});
@@ -165,30 +224,50 @@ function fmtVal(v, fmt){
   if(fmt === 'percent') return (v*(Math.abs(v)<=2?100:1)).toLocaleString('pt-BR',{maximumFractionDigits:1})+'%';
   if(fmt === 'compact'){
     const a=Math.abs(v);
-    if(a>=1e9) return (v/1e9).toFixed(2)+'B';
-    if(a>=1e6) return (v/1e6).toFixed(2)+'M';
-    if(a>=1e3) return (v/1e3).toFixed(1)+'K';
+    if(a>=1e9) return (v/1e9).toLocaleString('pt-BR',{maximumFractionDigits:2})+'B';
+    if(a>=1e6) return (v/1e6).toLocaleString('pt-BR',{maximumFractionDigits:2})+'M';
+    if(a>=1e3) return (v/1e3).toLocaleString('pt-BR',{maximumFractionDigits:1})+'K';
   }
   if(fmt === 'integer') return Math.round(v).toLocaleString('pt-BR');
   if(fmt === 'decimal2') return v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
   return v.toLocaleString('pt-BR',{maximumFractionDigits:Math.abs(v)>=1000?1:2});
 }
 
+function fmtDataLbl(v, fmt){
+  if(fmt === 'percent' || fmt === 'integer' || fmt === 'decimal2') return fmtVal(v, fmt);
+  if(Math.abs(v) >= 10000) return fmtVal(v, 'compact');
+  return fmtVal(v, fmt);
+}
+
 function agg(vals, type){
   if(type==='count') return vals.filter(v=>v!==''&&v!=null).length;
   if(type==='countDistinct') return new Set(vals.filter(v=>v!==''&&v!=null).map(String)).size;
-  const nums = vals.filter(v=>v!==''&&v!=null).map(toNum);
+  const nums = vals.filter(v=>v!==''&&v!=null).map(toNum).filter(Number.isFinite);
   if(!nums.length) return 0;
   if(type==='sum') return nums.reduce((a,b)=>a+b,0);
   if(type==='avg') return nums.reduce((a,b)=>a+b,0)/nums.length;
   if(type==='min') return Math.min(...nums);
   if(type==='max') return Math.max(...nums);
-  if(type==='median'){const s=[...nums].sort((a,b)=>a-b);const m=Math.floor(s.length/2);return s.length%2?s[m]:(s[m-1]+s[m])/2;}
+  if(type==='median'){
+    const s=[...nums].sort((a,b)=>a-b);
+    const m=Math.floor(s.length/2);
+    return s.length%2 ? s[m] : (s[m-1]+s[m])/2;
+  }
   return 0;
 }
 
+function getSheet(sheetName){
+  const list = state.project.sheets || [];
+  return list.find(s=>s.name===sheetName) || list.find(s=>s.integrated) || list[0] || null;
+}
+
+function getRawRows(sheetName){
+  const s = getSheet(sheetName);
+  return s ? s.rows : [];
+}
+
 function getFilteredRows(sheetName, excludeWidgetId){
-  const sheet = state.project.sheets.find(s=>s.name===sheetName) || state.project.sheets[0];
+  const sheet = getSheet(sheetName);
   if(!sheet) return [];
   return sheet.rows.filter(row=>{
     for(const f of state.filters){
@@ -199,10 +278,10 @@ function getFilteredRows(sheetName, excludeWidgetId){
         if(n < f.range[0] || n > f.range[1]) return false;
       }
       if(f.dateRange){
-        const rawD = String(row[f.field] ?? '').slice(0,10);
-        if(!rawD) return false;
-        if(f.dateRange[0] && rawD < f.dateRange[0]) return false;
-        if(f.dateRange[1] && rawD > f.dateRange[1]) return false;
+        const rowIso = toIsoDate(row[f.field]);
+        if(!rowIso) return false;
+        if(f.dateRange[0] && rowIso < f.dateRange[0]) return false;
+        if(f.dateRange[1] && rowIso > f.dateRange[1]) return false;
       }
     }
     if(state.crossFilter && state.crossFilter.sheetName === sheet.name && state.crossFilter.sourceWidgetId !== excludeWidgetId){
@@ -212,57 +291,432 @@ function getFilteredRows(sheetName, excludeWidgetId){
   });
 }
 
-function evalSimpleExcelFormula(formula, defaultSheetName){
-  if(!formula) return null;
-  let expr = formula.trim();
-  if(expr.startsWith('=')) expr = expr.slice(1).trim();
-  // Support basic SOMA/SUM, MEDIA/AVERAGE, CONT.DISTINTOS, MAX, MIN, SOMASES with Sheet[Col]
-  const resolveCol = (sheetN, colN) => getFilteredRows(sheetN || defaultSheetName).map(r=>r[colN]);
-  const fnRe = /(SOMA|SUM|MÉDIA|MEDIA|AVERAGE|MÁXIMO|MAXIMO|MAX|MÍNIMO|MINIMO|MIN|CONT\\.DISTINTOS|COUNTUNIQUE|CONT\\.NÚM|COUNT)\\s*\\(\\s*([^\\)]+)\\s*\\)/gi;
-  const replaced = expr.replace(fnRe, (_, fnName, inner)=>{
-    const m = inner.trim().match(/^'?([^'!\\[]+)'?\\[([^\\]]+)\\]$/);
-    if(!m) return '0';
-    const vals = resolveCol(m[1].trim(), m[2].trim());
-    const u = fnName.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toUpperCase();
-    if(u==='SOMA'||u==='SUM') return String(agg(vals,'sum'));
-    if(u==='MEDIA'||u==='AVERAGE') return String(agg(vals,'avg'));
-    if(u==='MAXIMO'||u==='MAX') return String(agg(vals,'max'));
-    if(u==='MINIMO'||u==='MIN') return String(agg(vals,'min'));
-    if(u==='CONT.DISTINTOS'||u==='COUNTUNIQUE') return String(agg(vals,'countDistinct'));
-    return String(agg(vals,'count'));
-  });
-  try{
-    if(/^[0-9.+\\-*/()\\s]+$/.test(replaced)) return Function('"use strict";return ('+replaced+')')();
-  }catch{}
-  return replaced;
+// === ANALYTICS ENGINE COMPLETO (Linear, Polinomial 2/3, Exponencial, Log, Potência, Auto, Média Móvel, Outliers, Pareto, Forecast) ===
+function computeStats(vals){
+  const clean = vals.filter(Number.isFinite);
+  if(!clean.length) return {count:0,mean:0,median:0,stdDev:0,min:0,max:0,q1:0,q3:0,iqr:0};
+  const s = [...clean].sort((a,b)=>a-b);
+  const n = s.length;
+  const mean = s.reduce((a,b)=>a+b,0)/n;
+  const variance = n>1 ? s.reduce((a,v)=>a+(v-mean)**2,0)/(n-1) : 0;
+  const q = p => {
+    const pos = (n-1)*p, b = Math.floor(pos), r = pos - b;
+    return s[b+1]!==undefined ? s[b] + r*(s[b+1]-s[b]) : s[b];
+  };
+  const q1 = q(0.25), median = q(0.5), q3 = q(0.75);
+  return {count:n,mean,median,stdDev:Math.sqrt(variance),min:s[0],max:s[n-1],q1,q3,iqr:q3-q1};
 }
 
-function linearRegression(xs, ys){
-  const n = xs.length;
-  if(n < 2) return null;
-  let sx=0,sy=0,sxy=0,sxx=0;
-  for(let i=0;i<n;i++){sx+=xs[i];sy+=ys[i];sxy+=xs[i]*ys[i];sxx+=xs[i]*xs[i];}
-  const d = n*sxx - sx*sx;
-  if(Math.abs(d)<1e-12) return null;
-  const m = (n*sxy - sx*sy)/d;
-  const b = (sy - m*sx)/n;
-  const meanY = sy/n;
+function solveLinear(A, b){
+  const n = A.length;
+  const M = A.map((row,i)=>[...row, b[i]]);
+  for(let col=0; col<n; col++){
+    let piv = col;
+    for(let r=col+1; r<n; r++) if(Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+    if(Math.abs(M[piv][col]) < 1e-12) return null;
+    [M[col], M[piv]] = [M[piv], M[col]];
+    const d = M[col][col];
+    for(let j=col; j<=n; j++) M[col][j] /= d;
+    for(let r=0; r<n; r++){
+      if(r === col) continue;
+      const f = M[r][col];
+      for(let j=col; j<=n; j++) M[r][j] -= f * M[col][j];
+    }
+  }
+  return M.map(row=>row[n]);
+}
+
+function fmtCoef(n){
+  if(!Number.isFinite(n)) return '0';
+  const a = Math.abs(n);
+  if(a>=1000) return n.toLocaleString('pt-BR',{maximumFractionDigits:1});
+  if(a>=1) return n.toLocaleString('pt-BR',{maximumFractionDigits:2});
+  if(a>=0.001) return n.toLocaleString('pt-BR',{maximumFractionDigits:4});
+  return n.toExponential(2);
+}
+
+function r2Metrics(actual, pred, pCount){
+  const n = actual.length;
+  if(!n) return {r2:0,adjustedR2:0,stdError:0};
+  const meanY = actual.reduce((s,v)=>s+v,0)/n;
   let ssRes=0, ssTot=0;
-  const preds = xs.map((x,i)=>{const p=m*x+b; ssRes+=(ys[i]-p)**2; ssTot+=(ys[i]-meanY)**2; return p;});
+  for(let i=0;i<n;i++){ ssRes += (actual[i]-pred[i])**2; ssTot += (actual[i]-meanY)**2; }
   const r2 = ssTot===0 ? 1 : Math.max(0, 1 - ssRes/ssTot);
-  return {m, b, r2, preds, eq: 'y = '+m.toFixed(2)+'x '+(b>=0?'+ ':'- ')+Math.abs(b).toFixed(1)};
+  const dof = Math.max(1, n - pCount);
+  const adjustedR2 = n > pCount ? Math.max(0, 1 - ((1-r2)*(n-1))/(n-pCount)) : r2;
+  return {r2, adjustedR2, stdError: Math.sqrt(ssRes/dof)};
+}
+
+function buildRegCurves(xs, predict, stdError, forecastPeriods){
+  const sx = [...xs].sort((a,b)=>a-b);
+  const meanX = sx.reduce((s,v)=>s+v,0)/Math.max(1,sx.length);
+  const sxx = sx.reduce((s,v)=>s+(v-meanX)**2,0) || 1;
+  const n = Math.max(1, sx.length);
+  const margin = (x, isF) => 1.96 * stdError * Math.sqrt((isF?1:0) + 1/n + ((x-meanX)**2)/sxx);
+  const predictedPoints = xs.map(x=>{ const y = predict(x), m = margin(x,false); return {x,y,lower:y-m,upper:y+m}; });
+  const forecastPoints = [];
+  if(forecastPeriods > 0 && sx.length >= 2){
+    const step = (sx[sx.length-1] - sx[0]) / (sx.length - 1) || 1;
+    const lastX = sx[sx.length-1];
+    for(let k=1;k<=forecastPeriods;k++){
+      const fx = lastX + step*k, fy = predict(fx), m = margin(fx,true);
+      forecastPoints.push({x:fx,y:fy,lower:fy-m,upper:fy+m});
+    }
+  }
+  return {predictedPoints, forecastPoints};
+}
+
+function fitLinearReg(pts, fp){
+  const n = pts.length;
+  if(n < 2) return null;
+  let sx=0,sy=0,sxy=0,sxx=0,syy=0;
+  pts.forEach(p=>{sx+=p.x;sy+=p.y;sxy+=p.x*p.y;sxx+=p.x*p.x;syy+=p.y*p.y;});
+  const d = n*sxx - sx*sx;
+  if(Math.abs(d) < 1e-12) return null;
+  const slope = (n*sxy - sx*sy)/d, intercept = (sy - slope*sx)/n;
+  const predict = x => slope*x + intercept;
+  const met = r2Metrics(pts.map(p=>p.y), pts.map(p=>predict(p.x)), 2);
+  const pDen = Math.sqrt(Math.max(0,(n*sxx - sx*sx)*(n*syy - sy*sy)));
+  const pearsonR = pDen > 0 ? (n*sxy - sx*sy)/pDen : 0;
+  const eq = 'y = '+fmtCoef(slope)+'x '+(intercept>=0?'+ ':'- ')+fmtCoef(Math.abs(intercept));
+  return {type:'linear',label:'Regressão Linear (OLS)',equation:eq,...met,pearsonR,predict,...buildRegCurves(pts.map(p=>p.x),predict,met.stdError,fp),coefficients:[intercept,slope]};
+}
+
+function fitPolyReg(pts, deg, fp){
+  const n = pts.length;
+  if(n <= deg) return null;
+  const size = deg + 1;
+  const xs = pts.map(p=>p.x);
+  const meanX = xs.reduce((s,v)=>s+v,0)/n;
+  const scaleX = Math.max(1e-9, Math.sqrt(xs.reduce((s,v)=>s+(v-meanX)**2,0)/n));
+  const norm = pts.map(p=>({x:(p.x-meanX)/scaleX, y:p.y}));
+  const A = Array.from({length:size}, ()=>Array(size).fill(0));
+  const b = Array(size).fill(0);
+  for(let i=0;i<size;i++){
+    for(let j=0;j<size;j++){ let s=0; norm.forEach(p=>{s+=p.x**(i+j);}); A[i][j]=s; }
+    let sy=0; norm.forEach(p=>{sy+=p.y*(p.x**i);}); b[i]=sy;
+  }
+  const cn = solveLinear(A, b);
+  if(!cn) return null;
+  const predict = x => { const u=(x-meanX)/scaleX; let r=0; for(let i=0;i<cn.length;i++) r+=cn[i]*(u**i); return r; };
+  const met = r2Metrics(pts.map(p=>p.y), pts.map(p=>predict(p.x)), size);
+  const eq = deg===2 ? 'Polinomial Grau 2' : 'Polinomial Grau 3';
+  return {type:deg===2?'polynomial2':'polynomial3',label:'Polinomial (Grau '+deg+')',equation:eq,...met,predict,...buildRegCurves(xs,predict,met.stdError,fp)};
+}
+
+function fitExpReg(pts, fp){
+  const valid = pts.filter(p=>p.y>0);
+  if(valid.length < 2) return null;
+  const lin = fitLinearReg(valid.map(p=>({x:p.x,y:Math.log(p.y)})), 0);
+  if(!lin) return null;
+  const a = Math.exp(lin.coefficients[0]), b = lin.coefficients[1];
+  const predict = x => a * Math.exp(b*x);
+  const met = r2Metrics(pts.map(p=>p.y), pts.map(p=>predict(p.x)), 2);
+  return {type:'exponential',label:'Regressão Exponencial',equation:'y = '+fmtCoef(a)+'·e^('+fmtCoef(b)+'x)',...met,predict,...buildRegCurves(pts.map(p=>p.x),predict,met.stdError,fp)};
+}
+
+function fitLogReg(pts, fp){
+  const minX = Math.min(...pts.map(p=>p.x));
+  const shift = minX <= 0 ? Math.abs(minX) + 1 : 0;
+  const lin = fitLinearReg(pts.map(p=>({x:Math.log(p.x+shift), y:p.y})), 0);
+  if(!lin) return null;
+  const b = lin.coefficients[0], a = lin.coefficients[1];
+  const predict = x => a * Math.log(Math.max(1e-6, x+shift)) + b;
+  const met = r2Metrics(pts.map(p=>p.y), pts.map(p=>predict(p.x)), 2);
+  return {type:'logarithmic',label:'Regressão Logarítmica',equation:'y = '+fmtCoef(a)+'·ln(x) '+(b>=0?'+ ':'- ')+fmtCoef(Math.abs(b)),...met,predict,...buildRegCurves(pts.map(p=>p.x),predict,met.stdError,fp)};
+}
+
+function fitPowReg(pts, fp){
+  const minX = Math.min(...pts.map(p=>p.x));
+  const shift = minX <= 0 ? Math.abs(minX) + 1 : 0;
+  const valid = pts.filter(p=>p.y>0 && p.x+shift>0);
+  if(valid.length < 2) return null;
+  const lin = fitLinearReg(valid.map(p=>({x:Math.log(p.x+shift), y:Math.log(p.y)})), 0);
+  if(!lin) return null;
+  const a = Math.exp(lin.coefficients[0]), b = lin.coefficients[1];
+  const predict = x => a * (Math.max(1e-6, x+shift)**b);
+  const met = r2Metrics(pts.map(p=>p.y), pts.map(p=>predict(p.x)), 2);
+  return {type:'power',label:'Regressão de Potência',equation:'y = '+fmtCoef(a)+'·x^('+fmtCoef(b)+')',...met,predict,...buildRegCurves(pts.map(p=>p.x),predict,met.stdError,fp)};
+}
+
+function computeRegression(pts, type, fp){
+  if(!type || type==='none' || pts.length < 2) return null;
+  if(type==='linear') return fitLinearReg(pts, fp);
+  if(type==='polynomial2') return fitPolyReg(pts, 2, fp);
+  if(type==='polynomial3') return fitPolyReg(pts, 3, fp);
+  if(type==='exponential') return fitExpReg(pts, fp);
+  if(type==='logarithmic') return fitLogReg(pts, fp);
+  if(type==='power') return fitPowReg(pts, fp);
+  const cands = [fitLinearReg(pts,fp),fitPolyReg(pts,2,fp),fitPolyReg(pts,3,fp),fitExpReg(pts,fp),fitLogReg(pts,fp),fitPowReg(pts,fp)].filter(c=>c && Number.isFinite(c.adjustedR2));
+  if(!cands.length) return null;
+  cands.sort((a,b)=>b.adjustedR2 - a.adjustedR2);
+  return {...cands[0], label:'Auto ('+cands[0].label+')'};
+}
+
+function computeMA(vals, win){
+  if(win < 2) return vals.map(()=>null);
+  return vals.map((_,i)=>{
+    if(i < win-1) return null;
+    let s=0; for(let k=i-win+1;k<=i;k++) s+=vals[k];
+    return s/win;
+  });
+}
+
+function detectOutliers(vals){
+  const st = computeStats(vals);
+  if(st.count < 4) return vals.map(()=>false);
+  const lo = st.q1 - 1.5*st.iqr, hi = st.q3 + 1.5*st.iqr;
+  return vals.map(v=> Number.isFinite(v) && (v<lo || v>hi || (st.stdDev>0 && Math.abs((v-st.mean)/st.stdDev)>2.2)));
+}
+
+function computePareto(vals){
+  const tot = vals.reduce((s,v)=>s+Math.max(0,v),0);
+  if(!tot) return vals.map(()=>0);
+  let acc = 0;
+  return vals.map(v=>{ acc += Math.max(0,v); return Number(((acc/tot)*100).toFixed(1)); });
+}
+
+// === MOTOR DE FÓRMULAS EXCEL COMPLETO (PT-BR & EN) ===
+function matchCriteria(cellVal, crit){
+  if(crit == null) return cellVal === crit;
+  const cs = String(crit).trim();
+  const m = cs.match(/^(>=|<=|<>|!=|>|<|=)(.*)$/);
+  if(m){
+    const op = m[1], rhsRaw = m[2].trim(), rhsNum = Number(rhsRaw.replace(',','.')), lhsNum = toNum(cellVal);
+    const useN = rhsRaw !== '' && Number.isFinite(rhsNum) && isNumVal(cellVal);
+    if(op==='>') return useN ? lhsNum > rhsNum : String(cellVal) > rhsRaw;
+    if(op==='>=') return useN ? lhsNum >= rhsNum : String(cellVal) >= rhsRaw;
+    if(op==='<') return useN ? lhsNum < rhsNum : String(cellVal) < rhsRaw;
+    if(op==='<=') return useN ? lhsNum <= rhsNum : String(cellVal) <= rhsRaw;
+    if(op==='<>'||op==='!=') return useN ? lhsNum !== rhsNum : String(cellVal??'').toLowerCase() !== rhsRaw.toLowerCase();
+    return useN ? lhsNum === rhsNum : String(cellVal??'').toLowerCase() === rhsRaw.toLowerCase();
+  }
+  return String(cellVal??'').trim().toLowerCase() === cs.toLowerCase();
+}
+
+function evalExcelFormula(formulaInput, defaultSheetName, useRaw){
+  if(!formulaInput) return null;
+  let expr = String(formulaInput).trim();
+  if(expr.startsWith('=')) expr = expr.slice(1).trim();
+  if(!expr) return null;
+
+  const getRows = (sName) => useRaw ? getRawRows(sName || defaultSheetName) : getFilteredRows(sName || defaultSheetName);
+  const resolveColRef = (raw) => {
+    const bm = raw.match(/^'?([^'!\\[]+)'?\\[([^\\]]+)\\]$/);
+    if(bm) return getRows(bm[1].trim()).map(r=>r[bm[2].trim()]);
+    const am = raw.match(/^'?([^'!]+)'?!(.+)$/);
+    if(am) return getRows(am[1].trim()).map(r=>r[am[2].trim()]);
+    return [];
+  };
+
+  // Tokenizer & parser recursivo compacto
+  const toks = [];
+  let i = 0;
+  while(i < expr.length){
+    const ch = expr[i];
+    if(/\\s/.test(ch)){ i++; continue; }
+    if(ch === '"'){
+      let s=''; i++;
+      while(i<expr.length && expr[i]!=='"'){ s+=expr[i++]; }
+      i++; toks.push({t:'str',v:s}); continue;
+    }
+    if(ch === "'"){
+      let raw="'"; i++;
+      while(i<expr.length && expr[i]!=="'") raw+=expr[i++];
+      if(i<expr.length) raw+=expr[i++];
+      if(expr[i]==='['){ while(i<expr.length && expr[i]!==']') raw+=expr[i++]; if(i<expr.length) raw+=expr[i++]; }
+      else if(expr[i]==='!'){ raw+=expr[i++]; while(i<expr.length && /[\\wÀ-ÿ$:]/.test(expr[i])) raw+=expr[i++]; }
+      toks.push({t:'ref',v:raw}); continue;
+    }
+    if(/\\d/.test(ch) || (ch==='.' && /\\d/.test(expr[i+1]||''))){
+      let num=''; while(i<expr.length && /[\\d.]/.test(expr[i])) num+=expr[i++];
+      toks.push({t:'num',v:num}); continue;
+    }
+    const two = expr.slice(i,i+2);
+    if(['>=','<=','<>','!='].includes(two)){ toks.push({t:'op',v:two}); i+=2; continue; }
+    if('+-*/^&=<>,;()'.includes(ch)){
+      toks.push({t: ch==='('?'lp':ch===')'?'rp':(ch===';'||ch===',')?'sep':'op', v:ch});
+      i++; continue;
+    }
+    if(/[A-Za-zÀ-ÿ_]/.test(ch)){
+      let id=''; while(i<expr.length && /[A-Za-zÀ-ÿ0-9_.]/.test(expr[i])) id+=expr[i++];
+      if(expr[i]==='['){ let ref=id+'['; i++; while(i<expr.length && expr[i]!==']') ref+=expr[i++]; if(i<expr.length) ref+=expr[i++]; toks.push({t:'ref',v:ref}); }
+      else if(expr[i]==='!'){ let ref=id+'!'; i++; while(i<expr.length && /[A-Za-zÀ-ÿ0-9_$:]/.test(expr[i])) ref+=expr[i++]; toks.push({t:'ref',v:ref}); }
+      else toks.push({t:'id',v:id});
+      continue;
+    }
+    i++;
+  }
+
+  let pos = 0;
+  const peek = () => toks[pos], next = () => toks[pos++];
+  const normFn = s => s.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toUpperCase();
+  const flatNums = args => {
+    const out=[];
+    args.forEach(a=>{
+      if(Array.isArray(a)) a.forEach(x=>{ if(x!=null&&x!==''&&isNumVal(x)) out.push(toNum(x)); });
+      else if(a!=null&&a!=='') out.push(toNum(a));
+    });
+    return out;
+  };
+
+  function pCmp(){
+    let l = pAdd();
+    while(peek()?.t==='op' && ['=','<>','!=','<','<=','>','>='].includes(peek().v)){
+      const op = next().v, r = pAdd(), ln = toNum(l), rn = toNum(r);
+      if(op==='=') l = String(l??'').toLowerCase()===String(r??'').toLowerCase() || (isNumVal(l)&&isNumVal(r)&&ln===rn);
+      else if(op==='<>'||op==='!=') l = !(String(l??'').toLowerCase()===String(r??'').toLowerCase());
+      else if(op==='>') l = ln > rn;
+      else if(op==='>=') l = ln >= rn;
+      else if(op==='<') l = ln < rn;
+      else l = ln <= rn;
+    }
+    return l;
+  }
+  function pAdd(){
+    let l = pMul();
+    while(peek()?.t==='op' && (peek().v==='+'||peek().v==='-'||peek().v==='&')){
+      const op = next().v, r = pMul();
+      if(op==='&') l = String(l??'') + String(r??'');
+      else l = op==='+' ? toNum(l)+toNum(r) : toNum(l)-toNum(r);
+    }
+    return l;
+  }
+  function pMul(){
+    let l = pUn();
+    while(peek()?.t==='op' && (peek().v==='*'||peek().v==='/'||peek().v==='^')){
+      const op = next().v, r = pUn();
+      if(op==='*') l = toNum(l)*toNum(r);
+      else if(op==='^') l = toNum(l)**toNum(r);
+      else { const d = toNum(r); if(d===0) throw new Error('#DIV/0!'); l = toNum(l)/d; }
+    }
+    return l;
+  }
+  function pUn(){
+    if(peek()?.t==='op' && peek().v==='-'){ next(); return -toNum(pUn()); }
+    if(peek()?.t==='op' && peek().v==='+'){ next(); return toNum(pUn()); }
+    return pPrim();
+  }
+  function callFn(rawName, args){
+    const fn = normFn(rawName);
+    if(fn==='SOMA'||fn==='SUM') return flatNums(args).reduce((a,b)=>a+b,0);
+    if(fn==='MEDIA'||fn==='AVERAGE'){ const n=flatNums(args); return n.length?n.reduce((a,b)=>a+b,0)/n.length:0; }
+    if(fn==='CONT.NUM'||fn==='COUNT') return flatNums(args).length;
+    if(fn==='CONT.VALORES'||fn==='COUNTA') return args.reduce((c,a)=>c+(Array.isArray(a)?a.filter(x=>x!=null&&x!=='').length:(a!=null&&a!==''?1:0)),0);
+    if(fn==='CONT.DISTINTOS'||fn==='COUNTUNIQUE'){ const s=new Set(); args.forEach(a=>(Array.isArray(a)?a:[a]).forEach(x=>{if(x!=null&&x!=='') s.add(String(x));})); return s.size; }
+    if(fn==='MAXIMO'||fn==='MAX'){ const n=flatNums(args); return n.length?Math.max(...n):0; }
+    if(fn==='MINIMO'||fn==='MIN'){ const n=flatNums(args); return n.length?Math.min(...n):0; }
+    if(fn==='MED'||fn==='MEDIAN') return computeStats(flatNums(args)).median;
+    if(fn==='DESVPAD'||fn==='STDEV') return computeStats(flatNums(args)).stdDev;
+    if(fn==='SOMASE'||fn==='SUMIF'){
+      const rng = Array.isArray(args[0])?args[0]:[args[0]], crit=args[1], sr=args[2]?(Array.isArray(args[2])?args[2]:[args[2]]):rng;
+      let s=0; for(let k=0;k<rng.length;k++) if(matchCriteria(rng[k],crit)) s+=toNum(sr[k]); return s;
+    }
+    if(fn==='SOMASES'||fn==='SUMIFS'){
+      const sr = Array.isArray(args[0])?args[0]:[args[0]];
+      let s=0;
+      for(let k=0;k<sr.length;k++){
+        let ok=true;
+        for(let p=1;p+1<args.length;p+=2){ const cr=Array.isArray(args[p])?args[p]:[args[p]]; if(!matchCriteria(cr[k],args[p+1])){ok=false;break;} }
+        if(ok) s+=toNum(sr[k]);
+      }
+      return s;
+    }
+    if(fn==='CONT.SE'||fn==='COUNTIF'){
+      const rng = Array.isArray(args[0])?args[0]:[args[0]];
+      return rng.filter(v=>matchCriteria(v,args[1])).length;
+    }
+    if(fn==='CONT.SES'||fn==='COUNTIFS'){
+      const r0 = Array.isArray(args[0])?args[0]:[args[0]];
+      let c=0;
+      for(let k=0;k<r0.length;k++){
+        let ok=true;
+        for(let p=0;p+1<args.length;p+=2){ const cr=Array.isArray(args[p])?args[p]:[args[p]]; if(!matchCriteria(cr[k],args[p+1])){ok=false;break;} }
+        if(ok) c++;
+      }
+      return c;
+    }
+    if(fn==='SE'||fn==='IF') return args[0] ? (args[1]??true) : (args[2]??false);
+    if(fn==='ARRED'||fn==='ROUND'){ const f=10**Math.round(toNum(args[1]??0)); return Math.round(toNum(args[0])*f)/f; }
+    if(fn==='ABS') return Math.abs(toNum(args[0]));
+    if(fn==='CORREL'||fn==='RQUAD'||fn==='RSQ'){
+      const ys=(Array.isArray(args[0])?args[0]:[args[0]]).map(toNum);
+      const xs=(Array.isArray(args[1])?args[1]:[args[1]]).map(toNum);
+      const n=Math.min(xs.length,ys.length); if(n<2) return 0;
+      let sx=0,sy=0,sxy=0,sxx=0,syy=0;
+      for(let k=0;k<n;k++){sx+=xs[k];sy+=ys[k];sxy+=xs[k]*ys[k];sxx+=xs[k]*xs[k];syy+=ys[k]*ys[k];}
+      const den=Math.sqrt(Math.max(0,(n*sxx-sx*sx)*(n*syy-sy*sy)));
+      const r=den>0?(n*sxy-sx*sy)/den:0;
+      return fn==='CORREL'?r:r*r;
+    }
+    return 0;
+  }
+  function pPrim(){
+    const t = peek();
+    if(!t) return null;
+    if(t.t==='num'){ next(); return parseFloat(t.v); }
+    if(t.t==='str'){ next(); return t.v; }
+    if(t.t==='ref'){ next(); return resolveColRef(t.v); }
+    if(t.t==='lp'){ next(); const v=pCmp(); if(peek()?.t==='rp') next(); return v; }
+    if(t.t==='id'){
+      const id = next().v, u = normFn(id);
+      if(peek()?.t==='lp'){
+        next();
+        if(u==='SEERRO'||u==='IFERROR'){
+          let v=null, err=false;
+          try{ v=pCmp(); }catch{ err=true; let d=0; while(peek()){ if(peek().t==='lp') d++; else if(peek().t==='rp'){if(d===0)break;d--;} else if(peek().t==='sep'&&d===0) break; next(); } }
+          if(peek()?.t==='sep'){ next(); const fb=pCmp(); if(peek()?.t==='rp') next(); return err?fb:v; }
+          if(peek()?.t==='rp') next(); return v;
+        }
+        const args=[];
+        if(peek()?.t!=='rp'){ args.push(pCmp()); while(peek()?.t==='sep'){ next(); args.push(pCmp()); } }
+        if(peek()?.t==='rp') next();
+        return callFn(id, args);
+      }
+      if(u==='VERDADEIRO'||u==='TRUE') return true;
+      if(u==='FALSO'||u==='FALSE') return false;
+      return getRows(defaultSheetName).map(r=>r[id]);
+    }
+    return null;
+  }
+
+  try{
+    const res = pCmp();
+    return Array.isArray(res) ? res[0] : res;
+  }catch{
+    return null;
+  }
+}
+
+function resolveTargetVal(w){
+  const mode = w.kpiTargetMode || (w.kpiTargetField ? 'field' : (w.kpiTarget != null ? 'fixed' : 'none'));
+  if(mode === 'none') return null;
+  if(mode === 'field' && w.kpiTargetField){
+    const tRows = getFilteredRows(w.kpiTargetSheet || w.sheetName, w.id);
+    if(!tRows.length) return null;
+    return agg(tRows.map(r=>r[w.kpiTargetField]), w.kpiTargetAggregation || 'avg');
+  }
+  if(mode === 'fixed' && w.kpiTarget != null) return w.kpiTarget;
+  return null;
+}
+
+function buildLegendOpt(show, pos, mutedColor){
+  const base = {show:Boolean(show), type:'scroll', textStyle:{color:mutedColor,fontSize:11}};
+  if(pos === 'right') return {...base, orient:'vertical', right:4, top:'middle'};
+  if(pos === 'top') return {...base, orient:'horizontal', top:0, left:'center'};
+  return {...base, orient:'horizontal', bottom:0, left:'center'};
 }
 
 function renderLockScreen(){
   const sec = PAYLOAD.security || {};
   appEl.innerHTML = '<div class="lock-screen"><div class="lock-card">'+
     '<div class="lock-badge">🔒</div>'+
-    '<div class="lock-title">'+(sec.lockTitle || 'Dashboard Protegido')+'</div>'+
-    '<div class="lock-sub">'+(sec.lockSubtitle || 'Insira a senha para descriptografar e visualizar os dados.')+'</div>'+
+    '<div class="lock-title">'+escHtml(sec.lockTitle || 'Dashboard Protegido')+'</div>'+
+    '<div class="lock-sub">'+escHtml(sec.lockSubtitle || 'Insira a senha para descriptografar e visualizar os dados.')+'</div>'+
     '<form id="unlockForm"><input id="pwdInput" class="lock-input" type="password" placeholder="Digite a senha de acesso..." autofocus />'+
     '<button class="lock-btn" type="submit">Desbloquear Dashboard</button></form>'+
     '<div id="pwdErr" class="lock-err"></div>'+
-    (sec.hint ? '<div class="lock-hint">Dica: '+sec.hint+'</div>' : '')+
+    (sec.hint ? '<div class="lock-hint">Dica: '+escHtml(String(sec.hint).replace(/^dica\\s*:\\s*/i,''))+'</div>' : '')+
     '</div></div>';
 
   document.getElementById('unlockForm').onsubmit = async function(e){
@@ -277,15 +731,18 @@ function renderLockScreen(){
       state.bg = unlocked.background;
       state.activePageId = state.project.activePageId || state.project.pages[0].id;
       renderDashboard();
-    }catch{
-      errEl.textContent = 'Senha incorreta. Tente novamente.';
+    }catch(ex){
+      errEl.textContent = (ex && ex.message && ex.message.includes('WebCrypto'))
+        ? 'Este navegador bloqueou WebCrypto em file://. Abra via Chrome/Edge atual ou HTTPS.'
+        : 'Senha incorreta. Tente novamente.';
     }
   };
 }
 
 function applyBg(el, bg){
   if(bg.mode === 'gradient'){
-    el.style.background = 'linear-gradient('+bg.gradientAngle+'deg,'+bg.gradientFrom+(bg.gradientVia?','+bg.gradientVia:'')+','+bg.gradientTo+')';
+    const stops = [bg.gradientFrom, bg.gradientVia, bg.gradientTo].filter(Boolean).join(',');
+    el.style.background = 'linear-gradient('+bg.gradientAngle+'deg,'+stops+')';
   } else {
     el.style.background = bg.color;
   }
@@ -305,34 +762,40 @@ function renderDashboard(){
   appEl.style.flexDirection = nav.style === 'topbar' ? 'column' : 'row';
   applyBg(appEl, pageBg);
 
-  // Filter banner
+  // Filter / Cross-filter banner
   const activeCount = state.filters.length + (state.crossFilter ? 1 : 0);
   if(activeCount > 0){
     bannerEl.style.display = 'flex';
-    bannerTxt.textContent = activeCount + ' filtro(s) ativo(s)';
+    bannerTxt.textContent = state.crossFilter
+      ? 'Filtrando por '+state.crossFilter.field+': '+state.crossFilter.value+(state.filters.length ? ' (+'+state.filters.length+' filtro)' : '')
+      : activeCount + ' filtro(s) ativo(s)';
   } else {
     bannerEl.style.display = 'none';
   }
 
-  // Navigation Menu
+  // Navigation Menu (com contraste corrigido para temas claros com sidebar escura como Saint-Gobain Corporate!)
+  const isLightMenu = theme.mode === 'light' && theme.id !== 'ocean-slate' && theme.id !== 'saint-gobain-light';
+  const menuText = isLightMenu ? '#0f172a' : '#f8fafc';
+
   if(nav.style !== 'hidden'){
     const navEl = document.createElement('nav');
     navEl.style.background = theme.menuBg;
     navEl.style.borderColor = theme.menuBorder;
+    navEl.style.color = menuText;
     if(nav.style === 'sidebar' || nav.style === 'rail'){
       navEl.className = 'nav-sidebar';
-      navEl.style.width = (nav.style === 'rail' ? 68 : (nav.width || 220)) + 'px';
+      navEl.style.width = (nav.style === 'rail' ? 68 : (nav.width || 224)) + 'px';
       if(nav.showLogo){
         const brand = document.createElement('div');
         brand.style.padding = '6px 8px 14px';
-        brand.innerHTML = '<div style="font-weight:800;font-size:15px">'+(nav.style==='rail'?'BI':nav.brandTitle)+'</div>'+
-          (nav.style==='rail'?'':'<div style="font-size:11px;opacity:.65">'+nav.brandSubtitle+'</div>');
+        brand.innerHTML = '<div style="font-weight:800;font-size:15px">'+escHtml(nav.style==='rail'?'BI':nav.brandTitle)+'</div>'+
+          (nav.style==='rail'?'':'<div style="font-size:11px;opacity:.68">'+escHtml(nav.brandSubtitle)+'</div>');
         navEl.appendChild(brand);
       }
     } else if(nav.style === 'topbar'){
       navEl.className = 'nav-topbar';
       const brand = document.createElement('div');
-      brand.innerHTML = '<strong style="font-size:15px">'+nav.brandTitle+'</strong>';
+      brand.innerHTML = '<strong style="font-size:15px">'+escHtml(nav.brandTitle)+'</strong>';
       navEl.appendChild(brand);
     } else if(nav.style === 'floating-pills'){
       navEl.className = 'nav-pills';
@@ -349,7 +812,7 @@ function renderDashboard(){
       b.className = 'nav-btn' + (p.id === page.id ? ' active' : '');
       if(p.id === page.id) b.style.background = theme.accentColor;
       b.textContent = nav.style === 'rail' ? p.name.slice(0,2).toUpperCase() : p.name;
-      b.onclick = ()=>{state.activePageId = p.id; renderDashboard();};
+      b.onclick = ()=>{ state.activePageId = p.id; renderDashboard(); };
       btnWrap.appendChild(b);
     });
     navEl.appendChild(btnWrap);
@@ -359,29 +822,76 @@ function renderDashboard(){
   // Canvas
   const wrap = document.createElement('div');
   wrap.className = 'canvas-wrap';
+
+  if(pageBg.mode === 'image' && pageBg.imageDataUrl){
+    const imgBg = document.createElement('div');
+    imgBg.className = 'canvas-bg-img';
+    imgBg.style.backgroundImage = 'url('+pageBg.imageDataUrl+')';
+    imgBg.style.opacity = String(pageBg.imageOpacity ?? 0.25);
+    if(pageBg.imageBlur) imgBg.style.filter = 'blur('+pageBg.imageBlur+'px)';
+    wrap.appendChild(imgBg);
+  }
+
+  const rawStageW = page.widgets.reduce((m,w)=>Math.max(m, w.x + w.w + 24), 1248);
+  const rawStageH = page.widgets.reduce((m,w)=>Math.max(m, w.y + w.h + 80), 840);
+  appEl.appendChild(wrap);
+
+  // Escala responsiva inteligente para evitar cortes laterais em notebooks (1366px / 1440px) mantendo ECharts em DPI nativo
+  const availW = Math.max(360, wrap.clientWidth - 20);
+  const sx = availW < rawStageW ? Math.max(0.72, availW / rawStageW) : 1;
+  const stageW = Math.round(rawStageW * sx);
+  const stageH = Math.round(rawStageH * sx);
+
+  if(pageBg.pattern && pageBg.pattern !== 'none'){
+    const pat = document.createElement('div');
+    pat.className = 'canvas-pattern';
+    pat.style.minWidth = stageW + 'px';
+    pat.style.minHeight = stageH + 'px';
+    if(pageBg.pattern === 'dots'){
+      pat.style.backgroundImage = 'radial-gradient('+(theme.mode==='dark'?'rgba(148,163,184,0.16)':'rgba(15,23,42,0.1)')+' 1px, transparent 1px)';
+      pat.style.backgroundSize = '20px 20px';
+    } else {
+      const lc = theme.mode==='dark'?'rgba(148,163,184,0.06)':'rgba(15,23,42,0.05)';
+      pat.style.backgroundImage = 'linear-gradient('+lc+' 1px, transparent 1px), linear-gradient(90deg, '+lc+' 1px, transparent 1px)';
+      pat.style.backgroundSize = '32px 32px';
+    }
+    wrap.appendChild(pat);
+  }
+
   const stage = document.createElement('div');
   stage.className = 'canvas-stage';
+  stage.style.width = stageW + 'px';
+  stage.style.height = stageH + 'px';
   wrap.appendChild(stage);
-  appEl.appendChild(wrap);
+
+  const shadowMap = {none:'none',sm:'0 2px 10px rgba(0,0,0,0.14)',md:'0 10px 28px rgba(0,0,0,0.22)',lg:'0 18px 46px rgba(0,0,0,0.34)'};
 
   page.widgets.forEach(w=>{
     const card = document.createElement('div');
     card.className = 'widget-card';
-    card.style.left = w.x + 'px';
-    card.style.top = w.y + 'px';
-    card.style.width = w.w + 'px';
-    card.style.height = w.h + 'px';
-    card.style.zIndex = String(w.zIndex || 1);
+    card.style.left = Math.round(w.x * sx) + 'px';
+    card.style.top = Math.round(w.y * sx) + 'px';
+    card.style.width = Math.round(w.w * sx) + 'px';
+    card.style.height = Math.round(w.h * sx) + 'px';
+    card.style.zIndex = String(w.zIndex || 2);
     card.style.background = w.style.backgroundColor || theme.surfaceColor;
     card.style.border = '1px solid ' + (w.style.borderColor || theme.surfaceBorder);
     card.style.borderRadius = (w.style.borderRadius ?? 16) + 'px';
     card.style.padding = (w.style.padding ?? 14) + 'px';
     card.style.opacity = String(w.style.opacity ?? 0.96);
+    card.style.boxShadow = shadowMap[w.style.shadow] || shadowMap.md;
 
     if(w.style.showHeader && w.type !== 'text'){
       const hdr = document.createElement('div');
       hdr.className = 'widget-hdr';
-      hdr.innerHTML = '<div><div class="widget-title">'+(w.title||'')+'</div>'+(w.subtitle?'<div class="widget-sub">'+w.subtitle+'</div>':'')+'</div>';
+      hdr.innerHTML = '<div style="min-width:0"><div class="widget-title" style="color:'+(w.style.titleColor||theme.textColor)+'">'+escHtml(w.title||'')+'</div>'+(w.subtitle?'<div class="widget-sub" style="color:'+theme.mutedTextColor+'">'+escHtml(w.subtitle)+'</div>':'')+'</div>';
+      if(state.crossFilter && state.crossFilter.sourceWidgetId === w.id){
+        const clr = document.createElement('button');
+        clr.textContent = state.crossFilter.value + ' ×';
+        clr.style.cssText = 'border:1px solid rgba(0,159,227,.5);background:rgba(0,159,227,.2);color:#7dd3fc;border-radius:999px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0';
+        clr.onclick = ()=>{ state.crossFilter = null; renderDashboard(); };
+        hdr.appendChild(clr);
+      }
       card.appendChild(hdr);
     }
 
@@ -390,242 +900,820 @@ function renderDashboard(){
     card.appendChild(body);
     stage.appendChild(card);
 
-    renderWidget(w, body, card);
+    renderWidget(w, body);
   });
 }
 
-function renderWidget(w, body, card){
+function renderWidget(w, body){
   const {theme} = state;
+  const sheet = getSheet(w.sheetName);
   const rows = getFilteredRows(w.sheetName, w.id);
+  const rawRows = getRawRows(w.sheetName);
   const palette = (w.style.colorPalette && w.style.colorPalette.length) ? w.style.colorPalette : theme.palette;
   const sColors = w.style.seriesColors || {};
   const cFor = (k, idx) => sColors[k] || palette[idx % palette.length];
+  const accent = w.style.accentColor || theme.accentColor;
 
+  // 1. TEXT (com interpolação inteligente de fórmulas {=SOMA(...)} e {=CONT.DISTINTOS(...)})
   if(w.type === 'text'){
-    body.innerHTML = '<div style="text-align:'+(w.textAlign||'left')+';font-size:'+(w.textSize==='2xl'?'24px':w.textSize==='xl'?'20px':w.textSize==='lg'?'16px':'13px')+';font-weight:700">'+(w.textContent||w.title)+'</div>';
+    const raw = w.textContent || w.title || '';
+    const rendered = raw.replace(/\\{(=[^}]+)\\}/g, (_, f) => {
+      const fv = evalExcelFormula(f, w.sheetName, false);
+      const isCount = /^=\\s*(CONT\\.|COUNT)/i.test(f);
+      const fmt = isCount ? 'integer' : (w.numberFormat || 'number');
+      return fmtVal(fv, fmt);
+    });
+    const sz = w.textSize==='2xl'?'24px':w.textSize==='xl'?'20px':w.textSize==='lg'?'16px':w.textSize==='md'?'14px':'12px';
+    body.innerHTML = '<div style="display:flex;align-items:center;height:100%;justify-content:'+(w.textAlign==='center'?'center':w.textAlign==='right'?'flex-end':'flex-start')+';text-align:'+(w.textAlign||'left')+';font-size:'+sz+';font-weight:700;white-space:pre-wrap;color:'+(w.style.titleColor||theme.textColor)+'">'+escHtml(rendered)+'</div>';
     return;
   }
 
+  // 2. KPI CARD (Fórmula Excel + Meta da Planilha + Sparkline + Participação % no Cross-Filter)
   if(w.type === 'kpi'){
+    const usesFormula = Boolean(w.excelFormula) && (w.useExcelFormula || !w.valueField);
     let val = 0;
-    if(w.useExcelFormula && w.excelFormula){
-      val = evalSimpleExcelFormula(w.excelFormula, w.sheetName);
+    if(usesFormula){
+      val = evalExcelFormula(w.excelFormula, w.sheetName, false);
     } else if(w.valueField){
       val = agg(rows.map(r=>r[w.valueField]), w.aggregation);
     }
-    const accent = w.style.accentColor || theme.accentColor;
-    body.innerHTML = '<div style="display:flex;flex-direction:column;justify-content:center;height:100%">'+
-      '<div class="kpi-val" style="color:'+accent+'">'+(w.kpiPrefix||'')+fmtVal(val, w.numberFormat)+(w.kpiSuffix||'')+'</div>'+
-      (w.kpiTarget ? '<div class="kpi-badge" style="background:rgba(16,185,129,.16);color:#34d399;width:fit-content">Meta: '+fmtVal(w.kpiTarget, w.numberFormat)+' ('+((toNum(val)/w.kpiTarget)*100).toFixed(1)+'%)</div>' : '')+
+    const numVal = typeof val === 'number' ? val : toNum(val);
+    const targetVal = resolveTargetVal(w);
+
+    let filterHtml = '';
+    if(rows.length < rawRows.length && typeof val === 'number'){
+      let unf = null;
+      if(usesFormula){
+        const r = evalExcelFormula(w.excelFormula, w.sheetName, true);
+        if(typeof r === 'number') unf = r;
+      } else if(w.valueField && (w.aggregation==='sum'||w.aggregation==='count'||w.aggregation==='countDistinct')){
+        unf = agg(rawRows.map(r=>r[w.valueField]), w.aggregation);
+      }
+      const share = unf && unf > 0 ? ((numVal/unf)*100).toFixed(1).replace('.',',')+'% do total' : '';
+      const lbl = state.crossFilter && sheet && state.crossFilter.sheetName===sheet.name ? state.crossFilter.value : 'Filtrado';
+      filterHtml = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:10px;font-weight:700;margin-bottom:4px">'+
+        '<span class="kpi-badge" style="background:'+accent+'25;color:'+accent+'">⚡ '+escHtml(lbl)+'</span>'+
+        (share ? '<span style="color:'+theme.mutedTextColor+'">'+share+'</span>' : '')+'</div>';
+    }
+
+    let targetHtml = '';
+    if(targetVal && targetVal !== 0 && typeof val === 'number'){
+      const pct = (numVal / targetVal) * 100;
+      const clamped = Math.min(100, Math.max(0, pct));
+      const ok = pct >= 100;
+      targetHtml = '<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">'+
+        '<span class="kpi-badge" style="background:'+(ok?'rgba(16,185,129,.18)':'rgba(245,158,11,.18)')+';color:'+(ok?'#10b981':'#f59e0b')+'">'+pct.toFixed(1)+'%</span>'+
+        '<span style="font-size:10px;opacity:.75;color:'+theme.mutedTextColor+'">Ref: '+escHtml(fmtVal(targetVal, w.numberFormat))+'</span></div>'+
+        '<div style="height:6px;border-radius:999px;background:rgba(148,163,184,.2);overflow:hidden"><div style="height:100%;width:'+clamped+'%;border-radius:999px;background:'+(ok?'#10b981':accent)+'"></div></div>';
+    }
+    const bottomHtml = (filterHtml || targetHtml) ? '<div style="flex:1;min-width:0">'+filterHtml+targetHtml+'</div>' : '';
+
+    let sparkHtml = '';
+    if(w.kpiSparklineField && rows.length >= 2){
+      const sp = rows.slice(-18).map(r=>toNum(r[w.kpiSparklineField]));
+      const mn = Math.min(...sp), mx = Math.max(...sp), span = mx - mn || 1;
+      const d = 'M ' + sp.map((v,i)=>((i/(sp.length-1))*90).toFixed(1)+','+(26-((v-mn)/span)*22).toFixed(1)).join(' L ');
+      sparkHtml = '<svg width="90" height="28" style="flex-shrink:0;overflow:visible"><path d="'+d+'" fill="none" stroke="'+accent+'" stroke-width="2" stroke-linecap="round"/></svg>';
+    }
+
+    body.innerHTML = '<div style="display:flex;flex-direction:column;justify-content:space-between;height:100%;gap:6px">'+
+      '<div class="kpi-val" style="color:'+theme.textColor+'">'+escHtml((w.kpiPrefix||'')+fmtVal(val, w.numberFormat)+(w.kpiSuffix||''))+'</div>'+
+      '<div style="display:flex;align-items:flex-end;justify-content:space-between;gap:8px">'+bottomHtml+sparkHtml+'</div>'+
       '</div>';
     return;
   }
 
+  // 3. SLICER (Todos os 5 modos: dateRange com Trimestres, buttons, dropdown, list com busca, range slider!)
   if(w.type === 'slicer'){
-    const field = w.slicerField || w.categoryField;
-    const allRows = getFilteredRows(w.sheetName, w.id);
+    const field = w.slicerField || w.categoryField || (sheet && sheet.columns[0] && sheet.columns[0].name);
+    if(!field || !sheet) return;
+    const mode = w.slicerMode || 'buttons';
     const cur = state.filters.find(f=>f.widgetId===w.id);
 
-    if(w.slicerMode === 'dateRange'){
-      const dates = allRows.map(r=>String(r[field]??'').slice(0,10)).filter(s=>/^\\d{4}-\\d{2}-\\d{2}$/.test(s)).sort();
-      const minD = dates[0] || '';
-      const maxD = dates[dates.length-1] || '';
-      const startVal = (cur && cur.dateRange && cur.dateRange[0]) || minD;
-      const endVal = (cur && cur.dateRange && cur.dateRange[1]) || maxD;
+    if(mode === 'dateRange'){
+      const dates = rawRows.map(r=>toIsoDate(r[field])).filter(Boolean).sort();
+      const minD = dates[0] || '', maxD = dates[dates.length-1] || '';
+      const yr = (maxD || '2026').slice(0,4);
+      const sVal = (cur && cur.dateRange && cur.dateRange[0]) || minD;
+      const eVal = (cur && cur.dateRange && cur.dateRange[1]) || maxD;
+      const hasD = Boolean(cur && cur.dateRange);
       const wrap = document.createElement('div');
-      wrap.style.display = 'flex';
-      wrap.style.alignItems = 'center';
-      wrap.style.gap = '6px';
-      wrap.innerHTML = '<input id="d1-'+w.id+'" type="date" value="'+startVal+'" style="flex:1;padding:5px 7px;border-radius:8px;border:1px solid rgba(148,163,184,.28);background:rgba(2,6,23,.5);color:inherit;font-size:11px" />'+
-        '<span style="font-size:10px;opacity:.65">até</span>'+
-        '<input id="d2-'+w.id+'" type="date" value="'+endVal+'" style="flex:1;padding:5px 7px;border-radius:8px;border:1px solid rgba(148,163,184,.28);background:rgba(2,6,23,.5);color:inherit;font-size:11px" />';
+      wrap.style.cssText = 'display:flex;flex-direction:column;gap:5px;justify-content:center;height:100%;overflow:auto';
+      const row1 = document.createElement('div');
+      row1.style.cssText = 'display:flex;align-items:center;gap:6px';
+      const inStyle = 'flex:1;padding:5px 7px;border-radius:8px;border:1px solid '+(hasD?accent:'rgba(148,163,184,.28)')+';background:'+(theme.mode==='dark'?'rgba(2,6,23,.5)':'#f8fafc')+';color:inherit;font-size:11px;color-scheme:'+(theme.mode==='dark'?'dark':'light');
+      row1.innerHTML = '<input id="d1-'+w.id+'" type="date" value="'+sVal+'" style="'+inStyle+'" /><span style="font-size:10px;opacity:.65">até</span><input id="d2-'+w.id+'" type="date" value="'+eVal+'" style="'+inStyle+'" />';
+      wrap.appendChild(row1);
+
+      const presetsRow = document.createElement('div');
+      presetsRow.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px';
+      const presets = [
+        {l:'Tudo',a:'',b:''},
+        {l:'1º Tri',a:yr+'-01-01',b:yr+'-03-31'},
+        {l:'2º Tri',a:yr+'-04-01',b:yr+'-06-30'},
+        {l:'3º Tri',a:yr+'-07-01',b:yr+'-09-30'},
+        {l:'4º Tri',a:yr+'-10-01',b:yr+'-12-31'},
+        {l:'1º Sem',a:yr+'-01-01',b:yr+'-06-30'},
+        {l:'2º Sem',a:yr+'-07-01',b:yr+'-12-31'}
+      ];
+      presets.forEach(pr=>{
+        const b = document.createElement('button');
+        const act = pr.l==='Tudo' ? !hasD : (cur && cur.dateRange && cur.dateRange[0]===pr.a && cur.dateRange[1]===pr.b);
+        b.className = 'slicer-preset' + (act ? ' active' : '');
+        if(act){ b.style.background = accent; b.style.borderColor = accent; }
+        b.textContent = pr.l;
+        b.onclick = ()=>{
+          state.filters = state.filters.filter(f=>f.widgetId!==w.id);
+          if(pr.l!=='Tudo') state.filters.push({widgetId:w.id, sheetName:sheet.name, field, dateRange:[pr.a,pr.b], global:w.slicerGlobal!==false});
+          renderDashboard();
+        };
+        presetsRow.appendChild(b);
+      });
+      wrap.appendChild(presetsRow);
       body.appendChild(wrap);
-      const apply = ()=>{
+
+      const applyD = ()=>{
         const d1 = document.getElementById('d1-'+w.id).value;
         const d2 = document.getElementById('d2-'+w.id).value;
         state.filters = state.filters.filter(f=>f.widgetId!==w.id);
-        if(d1 || d2) state.filters.push({widgetId:w.id, sheetName:w.sheetName, field, dateRange:[d1,d2], global:Boolean(w.slicerGlobal)});
+        if(d1 || d2) state.filters.push({widgetId:w.id, sheetName:sheet.name, field, dateRange:[d1,d2], global:w.slicerGlobal!==false});
         renderDashboard();
       };
-      document.getElementById('d1-'+w.id).onchange = apply;
-      document.getElementById('d2-'+w.id).onchange = apply;
+      document.getElementById('d1-'+w.id).onchange = applyD;
+      document.getElementById('d2-'+w.id).onchange = applyD;
       return;
     }
 
-    const uniq = Array.from(new Set(allRows.map(r=>String(r[field]??'')))).filter(Boolean).sort();
-    const selected = cur ? (cur.values || []) : [];
-    const wrap = document.createElement('div');
-    wrap.style.display = 'flex';
-    wrap.style.flexWrap = 'wrap';
-    wrap.style.gap = '6px';
-    uniq.forEach(val=>{
-      const btn = document.createElement('button');
-      btn.className = 'slicer-chip' + (selected.includes(val) ? ' active' : '');
-      btn.textContent = val;
-      btn.onclick = ()=>{
-        const next = selected.includes(val) ? selected.filter(x=>x!==val) : [...selected, val];
+    if(mode === 'range'){
+      const nums = rawRows.map(r=>toNum(r[field])).filter(Number.isFinite);
+      const mn = nums.length ? Math.min(...nums) : 0, mx = nums.length ? Math.max(...nums) : 100;
+      const lo = (cur && cur.range) ? cur.range[0] : mn;
+      const hi = (cur && cur.range) ? cur.range[1] : mx;
+      body.innerHTML = '<div style="display:flex;flex-direction:column;gap:6px;justify-content:center;height:100%">'+
+        '<div style="display:flex;justify-content:space-between;font-size:11px;font-family:monospace"><span>'+fmtVal(lo,w.numberFormat)+'</span><span>'+fmtVal(hi,w.numberFormat)+'</span></div>'+
+        '<div style="display:flex;gap:8px"><input id="r1-'+w.id+'" type="range" min="'+mn+'" max="'+mx+'" value="'+lo+'" style="flex:1;accent-color:'+accent+'" /><input id="r2-'+w.id+'" type="range" min="'+mn+'" max="'+mx+'" value="'+hi+'" style="flex:1;accent-color:'+accent+'" /></div></div>';
+      const applyR = ()=>{
+        const v1 = Number(document.getElementById('r1-'+w.id).value);
+        const v2 = Number(document.getElementById('r2-'+w.id).value);
         state.filters = state.filters.filter(f=>f.widgetId!==w.id);
-        if(next.length) state.filters.push({widgetId:w.id, sheetName:w.sheetName, field, values:next, global:Boolean(w.slicerGlobal)});
+        state.filters.push({widgetId:w.id, sheetName:sheet.name, field, range:[Math.min(v1,v2), Math.max(v1,v2)], global:w.slicerGlobal!==false});
         renderDashboard();
       };
+      document.getElementById('r1-'+w.id).onchange = applyR;
+      document.getElementById('r2-'+w.id).onchange = applyR;
+      return;
+    }
+
+    const uniq = Array.from(new Set(rawRows.map(r=>String(r[field]??'')))).filter(Boolean).sort((a,b)=>a.localeCompare(b,'pt-BR'));
+    const selected = cur ? (cur.values || []) : [];
+
+    if(mode === 'dropdown'){
+      const sel = document.createElement('select');
+      sel.style.cssText = 'width:100%;padding:7px 10px;border-radius:8px;border:1px solid '+theme.surfaceBorder+';background:'+(theme.mode==='dark'?'#0f172a':'#ffffff')+';color:'+theme.textColor+';font-size:12px;outline:none';
+      sel.innerHTML = '<option value="">Todos ('+uniq.length+')</option>' + uniq.map(v=>'<option value="'+escHtml(v)+'"'+(selected[0]===v?' selected':'')+'>'+escHtml(v)+'</option>').join('');
+      sel.onchange = ()=>{
+        state.filters = state.filters.filter(f=>f.widgetId!==w.id);
+        if(sel.value) state.filters.push({widgetId:w.id, sheetName:sheet.name, field, values:[sel.value], global:w.slicerGlobal!==false});
+        renderDashboard();
+      };
+      body.style.justifyContent = 'center';
+      body.appendChild(sel);
+      return;
+    }
+
+    const toggleVal = val => {
+      const next = selected.includes(val) ? selected.filter(x=>x!==val) : [...selected, val];
+      state.filters = state.filters.filter(f=>f.widgetId!==w.id);
+      if(next.length) state.filters.push({widgetId:w.id, sheetName:sheet.name, field, values:next, global:w.slicerGlobal!==false});
+      renderDashboard();
+    };
+
+    if(mode === 'list'){
+      const listEl = document.createElement('div');
+      listEl.style.cssText = 'flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:3px';
+      const renderListItems = () => {
+        const q = (state.slicerSearch[w.id] || '').toLowerCase();
+        listEl.innerHTML = '';
+        uniq.filter(v=>!q || v.toLowerCase().includes(q)).forEach(val=>{
+          const act = selected.includes(val);
+          const lbl = document.createElement('label');
+          lbl.style.cssText = 'display:flex;align-items:center;gap:8px;padding:4px 8px;border-radius:7px;font-size:12px;cursor:pointer;'+(act?'background:'+accent+'25':'');
+          lbl.innerHTML = '<input type="checkbox"'+(act?' checked':'')+' style="accent-color:'+accent+'" /><span>'+escHtml(val)+'</span>';
+          lbl.querySelector('input').onchange = ()=>toggleVal(val);
+          listEl.appendChild(lbl);
+        });
+      };
+      if(uniq.length > 8){
+        const inp = document.createElement('input');
+        inp.className = 'tbl-search';
+        inp.style.marginBottom = '6px';
+        inp.placeholder = 'Buscar opção...';
+        inp.value = state.slicerSearch[w.id] || '';
+        inp.oninput = ()=>{ state.slicerSearch[w.id] = inp.value; renderListItems(); };
+        body.appendChild(inp);
+      }
+      renderListItems();
+      body.appendChild(listEl);
+      return;
+    }
+
+    // Buttons / Chips
+    const wrap = document.createElement('div');
+    wrap.style.cssText = 'display:flex;flex-wrap:wrap;gap:6px;overflow:auto;align-content:flex-start';
+    const allBtn = document.createElement('button');
+    allBtn.className = 'slicer-chip' + (selected.length===0 ? ' active' : '');
+    if(selected.length===0){ allBtn.style.background = accent; allBtn.style.borderColor = accent; }
+    allBtn.textContent = 'Todos';
+    allBtn.onclick = ()=>{ state.filters = state.filters.filter(f=>f.widgetId!==w.id); renderDashboard(); };
+    wrap.appendChild(allBtn);
+    uniq.forEach(val=>{
+      const act = selected.includes(val);
+      const btn = document.createElement('button');
+      btn.className = 'slicer-chip' + (act ? ' active' : '');
+      if(act){ btn.style.background = accent; btn.style.borderColor = accent; }
+      else if(selected.length > 0){ btn.style.opacity = '0.62'; }
+      btn.textContent = val;
+      btn.onclick = ()=>toggleVal(val);
       wrap.appendChild(btn);
     });
     body.appendChild(wrap);
     return;
   }
 
+  // 4. MATRIX (Heatmap + Ordenação + % do Total + Total Geral + Cross-Filter)
   if(w.type === 'matrix'){
-    const rField = w.matrixRowField || w.categoryField;
+    const rField = w.matrixRowField || w.categoryField || (sheet && sheet.columns[0] && sheet.columns[0].name);
     const cField = w.matrixColField;
     const vField = w.valueField;
-    if(!rField || !vField) return;
-    const rKeys = Array.from(new Set(rows.map(r=>String(r[rField]??''))));
-    const cKeys = cField ? Array.from(new Set(rows.map(r=>String(r[cField]??'')))) : ['Total'];
-    let html = '<table class="bi-tbl"><thead><tr><th>'+rField+'</th>'+cKeys.map(c=>'<th class="num">'+c+'</th>').join('')+'<th class="num">Total</th></tr></thead><tbody>';
+    if(!rField || !vField || !sheet) return;
+    let rKeys = Array.from(new Set(rows.map(r=>String(r[rField]??'(Vazio)'))));
+    const cKeys = cField ? Array.from(new Set(rows.map(r=>String(r[cField]??'(Vazio)')))) : ['Total'];
+    const rowTots = {}, colTots = {}, cellMap = {};
+    let minC = Infinity, maxC = -Infinity;
+
     rKeys.forEach(rk=>{
-      let rowVals = [];
-      html += '<tr><td><strong>'+rk+'</strong></td>';
+      cellMap[rk] = {};
+      const rAll = [];
       cKeys.forEach(ck=>{
-        const subset = rows.filter(r=>String(r[rField]??'')===rk && (!cField || String(r[cField]??'')===ck));
-        const v = agg(subset.map(r=>r[vField]), w.aggregation);
-        rowVals.push(...subset.map(r=>r[vField]));
-        html += '<td class="num">'+fmtVal(v, w.numberFormat)+'</td>';
+        const sub = rows.filter(r=>String(r[rField]??'(Vazio)')===rk && (!cField || String(r[cField]??'(Vazio)')===ck));
+        const v = sub.length ? agg(sub.map(r=>r[vField]), w.aggregation) : 0;
+        cellMap[rk][ck] = v;
+        if(sub.length){ if(v<minC) minC=v; if(v>maxC) maxC=v; }
+        rAll.push(...sub.map(r=>r[vField]));
       });
-      html += '<td class="num"><strong>'+fmtVal(agg(rowVals, w.aggregation), w.numberFormat)+'</strong></td></tr>';
+      rowTots[rk] = agg(rAll, w.aggregation);
     });
-    html += '</tbody></table>';
-    body.innerHTML = html;
+    cKeys.forEach(ck=>{
+      const sub = rows.filter(r=>!cField || String(r[cField]??'(Vazio)')===ck);
+      colTots[ck] = agg(sub.map(r=>r[vField]), w.aggregation);
+    });
+    const grandTot = agg(rows.map(r=>r[vField]), w.aggregation);
+    const span = (Number.isFinite(maxC-minC) && maxC!==minC) ? (maxC-minC) : 1;
+
+    if(w.sortBy==='value-desc') rKeys.sort((a,b)=>rowTots[b]-rowTots[a]);
+    else if(w.sortBy==='value-asc') rKeys.sort((a,b)=>rowTots[a]-rowTots[b]);
+    else if(w.sortBy==='label-asc') rKeys.sort((a,b)=>a.localeCompare(b,'pt-BR'));
+
+    const thBg = theme.mode==='dark' ? '#0d1729' : '#f1f5f9';
+    const tfBg = theme.mode==='dark' ? '#0b1526' : '#e8eef5';
+    const scroll = document.createElement('div');
+    scroll.className = 'tbl-scroll';
+    scroll.style.borderColor = theme.surfaceBorder;
+
+    const tbl = document.createElement('table');
+    tbl.className = 'bi-tbl';
+    tbl.innerHTML = '<thead><tr><th style="background:'+thBg+';color:'+theme.mutedTextColor+';border-bottom:1px solid '+theme.surfaceBorder+'">'+escHtml(rField+(cField?' \\\\ '+cField:''))+'</th>'+
+      cKeys.map(c=>'<th class="num" style="background:'+thBg+';color:'+theme.mutedTextColor+';border-bottom:1px solid '+theme.surfaceBorder+'">'+escHtml(c)+'</th>').join('')+
+      (w.matrixShowTotals!==false ? '<th class="num" style="background:'+thBg+';color:'+theme.textColor+';border-bottom:1px solid '+theme.surfaceBorder+'">Total</th>' : '')+
+      '</tr></thead>';
+
+    const tbody = document.createElement('tbody');
+    rKeys.forEach(rk=>{
+      const tr = document.createElement('tr');
+      const isSel = state.crossFilter && state.crossFilter.field === rField && state.crossFilter.value === rk;
+      tr.style.cursor = 'pointer';
+      if(isSel) tr.style.background = accent + '26';
+      tr.onclick = ()=>{
+        if(isSel) state.crossFilter = null;
+        else state.crossFilter = {sourceWidgetId:w.id, sheetName:sheet.name, field:rField, value:rk};
+        renderDashboard();
+      };
+      let tds = '<td style="border-bottom:1px solid '+theme.surfaceBorder+'"><strong>'+escHtml(rk)+'</strong></td>';
+      cKeys.forEach(ck=>{
+        const v = cellMap[rk][ck] ?? 0;
+        const alpha = w.matrixShowHeatmap ? Math.max(0.05, Math.min(0.42, ((v - minC)/span)*0.42)).toFixed(2) : 0;
+        const pctLine = (w.matrixShowPercent && grandTot > 0) ? '<div style="font-size:10px;opacity:.65">'+((v/grandTot)*100).toFixed(1).replace('.',',')+'%</div>' : '';
+        tds += '<td class="num" style="border-bottom:1px solid '+theme.surfaceBorder+';'+(w.matrixShowHeatmap?'background:rgba(0,159,227,'+alpha+')':'')+'"><div>'+escHtml(fmtVal(v, w.numberFormat))+'</div>'+pctLine+'</td>';
+      });
+      if(w.matrixShowTotals!==false){
+        const rPct = (w.matrixShowPercent && grandTot > 0) ? '<div style="font-size:10px;opacity:.7;font-weight:400">'+((rowTots[rk]/grandTot)*100).toFixed(1).replace('.',',')+'%</div>' : '';
+        tds += '<td class="num" style="border-bottom:1px solid '+theme.surfaceBorder+';color:'+accent+'"><strong>'+escHtml(fmtVal(rowTots[rk], w.numberFormat))+'</strong>'+rPct+'</td>';
+      }
+      tr.innerHTML = tds;
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+
+    if(w.matrixShowTotals!==false){
+      const tfoot = document.createElement('tfoot');
+      tfoot.innerHTML = '<tr><td style="background:'+tfBg+';border-top:2px solid '+accent+'66">Total Geral</td>'+
+        cKeys.map(ck=>'<td class="num" style="background:'+tfBg+';border-top:2px solid '+accent+'66">'+escHtml(fmtVal(colTots[ck], w.numberFormat))+'</td>').join('')+
+        '<td class="num" style="background:'+tfBg+';color:'+accent+';border-top:2px solid '+accent+'66">'+escHtml(fmtVal(grandTot, w.numberFormat))+'</td></tr>';
+      tbl.appendChild(tfoot);
+    }
+    scroll.appendChild(tbl);
+    body.appendChild(scroll);
     return;
   }
 
+  // 5. TABLE (Ordem exata de colunas + Busca + Ordenação clicável + Barra de Dados + Total opaco + CSV + Cross-Filter)
   if(w.type === 'table'){
-    const cols = (w.tableColumns && w.tableColumns.length) ? w.tableColumns : Object.keys(rows[0]||{});
-    let html = '<table class="bi-tbl"><thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>';
-    rows.slice(0,100).forEach(r=>{
-      html += '<tr>'+cols.map(c=>'<td>'+(r[c]??'')+'</td>').join('')+'</tr>';
-    });
-    html += '</tbody></table>';
-    body.innerHTML = html;
+    if(!sheet) return;
+    const cols = (w.tableColumns && w.tableColumns.length)
+      ? w.tableColumns.filter(c=>sheet.columns.some(sc=>sc.name===c))
+      : sheet.columns.slice(0,8).map(c=>c.name);
+    const numCols = new Set(sheet.columns.filter(c=>c.type==='number').map(c=>c.name));
+    if(!state.tableUi[w.id]){
+      state.tableUi[w.id] = {search:'', sortCol: w.tableSortColumn || null, sortDir: w.tableSortDir || 'desc'};
+    }
+    const ui = state.tableUi[w.id];
+
+    const getViewRows = () => {
+      let vr = rows;
+      if(ui.search.trim()){
+        const q = ui.search.toLowerCase();
+        vr = vr.filter(r=>cols.some(c=>String(r[c]??'').toLowerCase().includes(q)));
+      }
+      if(ui.sortCol){
+        const isN = numCols.has(ui.sortCol);
+        vr = [...vr].sort((a,b)=>{
+          const cmp = isN ? (toNum(a[ui.sortCol]) - toNum(b[ui.sortCol])) : String(a[ui.sortCol]??'').localeCompare(String(b[ui.sortCol]??''),'pt-BR',{numeric:true});
+          return ui.sortDir === 'asc' ? cmp : -cmp;
+        });
+      }
+      return vr;
+    };
+
+    const tb = document.createElement('div');
+    tb.className = 'tbl-toolbar';
+    const inp = document.createElement('input');
+    inp.className = 'tbl-search';
+    inp.placeholder = 'Pesquisar registros...';
+    inp.value = ui.search;
+    const cnt = document.createElement('span');
+    cnt.style.cssText = 'font-size:11px;opacity:.65;white-space:nowrap';
+    const csvBtn = document.createElement('button');
+    csvBtn.className = 'tbl-btn';
+    csvBtn.textContent = 'CSV';
+    csvBtn.title = 'Exportar tabela filtrada em CSV';
+    csvBtn.onclick = ()=>{
+      const vr = getViewRows();
+      const esc = v => '"'+String(v??'').replace(/"/g,'""')+'"';
+      const csv = '\\ufeff' + [cols.map(esc).join(';'), ...vr.map(r=>cols.map(c=>esc(r[c])).join(';'))].join('\\n');
+      const url = URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8;'}));
+      const a = document.createElement('a'); a.href=url; a.download=(w.title||'tabela')+'.csv'; a.click();
+      setTimeout(()=>URL.revokeObjectURL(url),1000);
+    };
+    tb.appendChild(inp); tb.appendChild(cnt); tb.appendChild(csvBtn);
+    body.appendChild(tb);
+
+    const thBg = theme.mode==='dark' ? '#0d1729' : '#f1f5f9';
+    const tfBg = theme.mode==='dark' ? '#0b1526' : '#e8eef5';
+    const scroll = document.createElement('div');
+    scroll.className = 'tbl-scroll';
+    scroll.style.borderColor = theme.surfaceBorder;
+    body.appendChild(scroll);
+
+    const renderTableContent = () => {
+      const viewRows = getViewRows();
+      cnt.textContent = viewRows.length + ' linhas';
+      const barMax = w.tableDataBarColumn ? Math.max(...viewRows.map(r=>Math.abs(toNum(r[w.tableDataBarColumn]))), 1) : 1;
+      scroll.innerHTML = '';
+      const tbl = document.createElement('table');
+      tbl.className = 'bi-tbl';
+
+      const thead = document.createElement('thead');
+      const htr = document.createElement('tr');
+      cols.forEach(c=>{
+        const th = document.createElement('th');
+        th.className = numCols.has(c) ? 'num' : '';
+        th.style.cssText = 'background:'+thBg+';color:'+(ui.sortCol===c?accent:theme.mutedTextColor)+';border-bottom:1px solid '+theme.surfaceBorder;
+        th.textContent = c + (ui.sortCol===c ? (ui.sortDir==='asc'?' ↑':' ↓') : '');
+        th.onclick = ()=>{
+          if(ui.sortCol === c) ui.sortDir = ui.sortDir==='asc' ? 'desc' : 'asc';
+          else { ui.sortCol = c; ui.sortDir = 'desc'; }
+          renderTableContent();
+        };
+        htr.appendChild(th);
+      });
+      thead.appendChild(htr);
+      tbl.appendChild(thead);
+
+      const tbody = document.createElement('tbody');
+      viewRows.slice(0,150).forEach((r, rIdx)=>{
+        const tr = document.createElement('tr');
+        if(rIdx % 2 === 1) tr.style.background = theme.mode==='dark'?'rgba(255,255,255,.025)':'rgba(15,23,42,.025)';
+        cols.forEach(c=>{
+          const td = document.createElement('td');
+          const isN = numCols.has(c);
+          const sVal = String(r[c] ?? '');
+          const isSel = !isN && state.crossFilter && state.crossFilter.field === c && state.crossFilter.value === sVal;
+          td.className = isN ? 'num' : '';
+          td.style.cssText = 'position:relative;border-bottom:1px solid '+theme.surfaceBorder+';'+(isSel?'background:'+accent+'24;color:'+accent+';font-weight:700;':'')+(!isN?'cursor:pointer;':'');
+          if(!isN && sVal){
+            td.onclick = ()=>{
+              if(state.crossFilter && state.crossFilter.sourceWidgetId===w.id && state.crossFilter.field===c && state.crossFilter.value===sVal) state.crossFilter = null;
+              else state.crossFilter = {sourceWidgetId:w.id, sheetName:sheet.name, field:c, value:sVal};
+              renderDashboard();
+            };
+          }
+          const barHtml = w.tableDataBarColumn===c
+            ? '<div style="position:absolute;inset:3px auto 3px 4px;border-radius:4px;pointer-events:none;width:'+Math.min(100,(Math.abs(toNum(r[c]))/barMax)*100).toFixed(1)+'%;background:'+accent+'28"></div>'
+            : '';
+          td.innerHTML = barHtml + '<span style="position:relative;z-index:1">' + escHtml(isN ? fmtVal(toNum(r[c]), w.numberFormat) : sVal) + '</span>';
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      });
+      tbl.appendChild(tbody);
+
+      if(w.tableShowTotals){
+        const tfoot = document.createElement('tfoot');
+        const ftr = document.createElement('tr');
+        cols.forEach((c, idx)=>{
+          const td = document.createElement('td');
+          const isN = numCols.has(c);
+          td.className = isN ? 'num' : '';
+          td.style.cssText = 'background:'+tfBg+';border-top:2px solid '+accent+'66;color:'+(idx===0&&!isN?theme.textColor:accent);
+          if(idx===0 && !isN) td.textContent = 'Total';
+          else if(isN) td.textContent = fmtVal(viewRows.reduce((s,r)=>s+toNum(r[c]),0), w.numberFormat);
+          ftr.appendChild(td);
+        });
+        tfoot.appendChild(ftr);
+        tbl.appendChild(tfoot);
+      }
+
+      scroll.appendChild(tbl);
+    };
+
+    inp.oninput = ()=>{ ui.search = inp.value; renderTableContent(); };
+    renderTableContent();
     return;
   }
 
-  // ECharts visuals
+  // 6. ECHARTS VISUALS (100% paridade: todos os gráficos, rótulos, Donut Total, Combo, Radar, SeriesField+Stacked, Analytics completo, Cross-Filter)
+  const resolvedCatField = w.categoryField || (sheet && ((sheet.columns.find(c=>c.type==='string')||sheet.columns[0])||{}).name) || '';
+  const resolvedValField = w.valueField || (sheet && ((sheet.columns.find(c=>c.type==='number')||sheet.columns[1])||{}).name) || resolvedCatField;
+  const legendPos = w.style.legendPosition || 'bottom';
+  const legendOpt = buildLegendOpt(w.style.showLegend, legendPos, theme.mutedTextColor);
+  const tooltipStyle = {
+    backgroundColor: theme.mode==='dark' ? 'rgba(12,20,36,.96)' : 'rgba(255,255,255,.98)',
+    borderColor: theme.surfaceBorder,
+    borderWidth: 1,
+    textStyle: {color: theme.textColor, fontSize: 12}
+  };
+
+  const statRow = document.createElement('div');
+  statRow.className = 'stat-row';
+  statRow.style.display = 'none';
+  body.appendChild(statRow);
+
   const chartDiv = document.createElement('div');
-  chartDiv.style.width = '100%';
-  chartDiv.style.height = '100%';
+  chartDiv.style.cssText = 'flex:1;min-height:0;width:100%;cursor:pointer';
   body.appendChild(chartDiv);
   const chart = echarts.init(chartDiv);
   state.charts.push(chart);
 
+  if(!sheet || rows.length === 0){
+    chart.setOption({title:{text:'Sem dados para os filtros atuais',left:'center',top:'middle',textStyle:{color:theme.mutedTextColor,fontSize:12}}});
+    return;
+  }
+
+  const showAnalyticsBanner = (reg, outCnt) => {
+    const parts = [];
+    const lightCls = theme.mode === 'light' ? ' light' : '';
+    if(reg && (w.analytics.showEquation || w.analytics.showR2)){
+      const showEq = w.analytics.showEquation && reg.equation && reg.equation.includes('=');
+      parts.push('<span class="stat-pill'+lightCls+'"><span>'+escHtml(reg.label)+'</span>'+
+        (showEq ? '<span style="font-family:monospace">'+escHtml(reg.equation)+'</span>' : '')+
+        (w.analytics.showR2 ? '<strong>R² = '+(reg.r2*100).toFixed(1)+'%</strong>' : '')+
+        (reg.pearsonR!==undefined ? '<span>r = '+reg.pearsonR.toFixed(2)+'</span>' : '')+'</span>');
+    }
+    if(outCnt > 0){
+      parts.push('<span class="stat-pill stat-pill-out'+lightCls+'">⚠ '+outCnt+' outlier(s)</span>');
+    }
+    if(parts.length){
+      statRow.innerHTML = parts.join('');
+      statRow.style.display = 'flex';
+      chart.resize();
+    }
+  };
+
+  if(w.type === 'gauge'){
+    const total = agg(rows.map(r=>r[resolvedValField]), w.aggregation);
+    const dynTarget = resolveTargetVal(w);
+    const maxVal = (dynTarget && dynTarget > 0) ? dynTarget : Math.max(100, total*1.25);
+    const pct = maxVal > 0 ? (total/maxVal)*100 : 0;
+    const fVal = fmtVal(total, w.numberFormat);
+    const disp = fVal.length > 10 && w.numberFormat==='currency-brl' ? 'R$ '+fmtVal(total,'compact') : fVal;
+    const pCol = cFor(resolvedValField || 'Principal', 0);
+    const sCol = cFor('Meta', 2);
+    chart.setOption({
+      tooltip:{...tooltipStyle, formatter:()=>'<b>'+escHtml(w.title)+'</b><br/>Atual: '+escHtml(fVal)+'<br/>Meta: '+escHtml(fmtVal(maxVal,w.numberFormat))+' ('+pct.toFixed(1)+'%)'},
+      series:[{type:'gauge',startAngle:185,endAngle:-5,center:['50%','72%'],radius:'104%',max:maxVal,pointer:{show:false},axisTick:{show:false},splitLine:{show:false},axisLabel:{show:false},progress:{show:true,roundCap:true,width:14,itemStyle:{color:new echarts.graphic.LinearGradient(0,0,1,0,[{offset:0,color:pCol},{offset:1,color:sCol}])}},axisLine:{roundCap:true,lineStyle:{width:14,color:[[1,'rgba(148,163,184,0.18)']]}},title:{offsetCenter:[0,'14%'],color:theme.mutedTextColor,fontSize:11},detail:{valueAnimation:true,offsetCenter:[0,'-16%'],color:theme.textColor,fontSize:disp.length>9?16:20,fontWeight:800,formatter:()=>disp},data:[{value:total,name:pct.toFixed(1)+'% da meta'}]}]
+    });
+    return;
+  }
+
   if(w.type === 'scatter'){
-    const pts = rows.map(r=>[toNum(r[w.categoryField]), toNum(r[w.valueField])]);
-    const xs = pts.map(p=>p[0]), ys = pts.map(p=>p[1]);
-    const series = [{name:w.valueField, type:'scatter', data:pts, itemStyle:{color:palette[0]}, symbolSize:9}];
-    if(w.analytics && w.analytics.regressionType !== 'none'){
-      const reg = linearRegression(xs, ys);
+    const xF = w.categoryField || (sheet.columns.find(c=>c.type==='number')||{}).name || '';
+    const yF = w.valueField || (sheet.columns.find(c=>c.type==='number'&&c.name!==xF)||{}).name || xF;
+    const pts = rows.map(r=>({x:toNum(r[xF]), y:toNum(r[yF])}));
+    const outFlags = (w.analytics && w.analytics.highlightOutliers) ? detectOutliers(pts.map(p=>p.y)) : pts.map(()=>false);
+    const normPts = [], outPts = [];
+    pts.forEach((p,i)=>{ if(outFlags[i]) outPts.push([p.x,p.y]); else normPts.push([p.x,p.y]); });
+    const series = [{name:xF+' × '+yF, type:'scatter', data:normPts, symbolSize:10, itemStyle:{color:cFor(yF,0),opacity:0.85}}];
+    if(outPts.length) series.push({name:'Outliers ('+outPts.length+')', type:'effectScatter', data:outPts, symbolSize:12, itemStyle:{color:'#f43f5e'}});
+
+    let reg = null;
+    if(w.analytics && w.analytics.regressionType !== 'none' && pts.length >= 2){
+      reg = computeRegression(pts, w.analytics.regressionType, 0);
       if(reg){
-        const minX = Math.min(...xs), maxX = Math.max(...xs);
-        series.push({name:'Tendência (R²='+(reg.r2*100).toFixed(1)+'%)', type:'line', showSymbol:false, data:[[minX, reg.m*minX+reg.b],[maxX, reg.m*maxX+reg.b]], lineStyle:{color:'#f59e0b',width:2.5,type:'dashed'}});
+        const xs = pts.map(p=>p.x), minX = Math.min(...xs), maxX = Math.max(...xs);
+        const curve=[], up=[], lo=[];
+        for(let s=0;s<=40;s++){
+          const x = minX + ((maxX-minX)*s)/40, y = reg.predict(x);
+          if(Number.isFinite(y)){ curve.push([x,y]); up.push([x,y+1.96*reg.stdError]); lo.push([x,y-1.96*reg.stdError]); }
+        }
+        if(w.analytics.showConfidenceBand){
+          series.push({name:'IC 95% Sup.',type:'line',data:up,showSymbol:false,lineStyle:{width:1,type:'dotted',color:'rgba(245,158,11,.5)'}});
+          series.push({name:'IC 95% Inf.',type:'line',data:lo,showSymbol:false,lineStyle:{width:1,type:'dotted',color:'rgba(245,158,11,.5)'}});
+        }
+        series.push({name:reg.label,type:'line',data:curve,smooth:true,showSymbol:false,lineStyle:{width:2.8,color:'#f59e0b'},itemStyle:{color:'#f59e0b'}});
       }
     }
+    showAnalyticsBanner(reg, outPts.length);
     chart.setOption({
-      tooltip:{trigger:'item'},
-      legend:{show:w.style.showLegend,textStyle:{color:theme.mutedTextColor},bottom:0},
-      grid:{top:16,right:18,bottom:36,left:48},
-      xAxis:{type:'value',axisLabel:{color:theme.mutedTextColor},splitLine:{lineStyle:{color:theme.surfaceBorder}}},
-      yAxis:{type:'value',axisLabel:{color:theme.mutedTextColor},splitLine:{lineStyle:{color:theme.surfaceBorder}}},
+      color:palette,
+      tooltip:{...tooltipStyle,trigger:'item'},
+      legend:legendOpt,
+      grid:{top:legendPos==='top'&&w.style.showLegend?32:18,right:legendPos==='right'&&w.style.showLegend?115:20,bottom:legendPos==='bottom'&&w.style.showLegend?62:40,left:60},
+      xAxis:{type:'value',name:xF,nameLocation:'middle',nameGap:22,nameTextStyle:{color:theme.mutedTextColor,fontSize:11},axisLabel:{color:theme.mutedTextColor,fontSize:11},splitLine:{show:w.style.showGridLines,lineStyle:{color:theme.surfaceBorder}}},
+      yAxis:{type:'value',axisLabel:{color:theme.mutedTextColor,fontSize:11,formatter:v=>fmtVal(v,'compact')},splitLine:{show:w.style.showGridLines,lineStyle:{color:theme.surfaceBorder}}},
       series
     });
     return;
   }
 
-  // Grouped chart
+  // Grouped entries
   const map = new Map();
   rows.forEach(r=>{
-    const k = String(r[w.categoryField]??'(Vazio)');
+    const k = String(r[resolvedCatField]??'(Vazio)');
     if(!map.has(k)) map.set(k,[]);
     map.get(k).push(r);
   });
   let entries = Array.from(map.entries()).map(([label, list])=>({
     label,
-    value: agg(list.map(r=>r[w.valueField]), w.aggregation),
+    value: agg(list.map(r=>r[resolvedValField]), w.aggregation),
     sec: w.secondaryValueField ? agg(list.map(r=>r[w.secondaryValueField]), w.secondaryAggregation||'avg') : undefined
   }));
   if(w.sortBy==='value-desc') entries.sort((a,b)=>b.value-a.value);
-  if(w.sortBy==='value-asc') entries.sort((a,b)=>a.value-b.value);
-  if(w.topN) entries = entries.slice(0, w.topN);
+  else if(w.sortBy==='value-asc') entries.sort((a,b)=>a.value-b.value);
+  else if(w.sortBy==='label-asc') entries.sort((a,b)=>a.label.localeCompare(b.label,'pt-BR'));
+  if(w.topN && w.topN > 0) entries = entries.slice(0, w.topN);
 
   const labels = entries.map(e=>e.label);
   const values = entries.map(e=>e.value);
+  const grandSum = values.reduce((s,v)=>s+Math.max(0,v),0) || 1;
 
   if(w.type === 'pie' || w.type === 'donut'){
+    const lMode = w.style.dataLabelMode || 'value-percent';
+    const lPos = w.style.dataLabelPosition || 'outside';
+    const showTotal = w.type === 'donut' && w.style.showDonutCenterTotal !== false;
+    const cx = legendPos==='right' && w.style.showLegend ? '38%' : '50%';
+    const cy = legendPos==='top' && w.style.showLegend ? '56%' : (legendPos==='bottom' && w.style.showLegend ? '44%' : '50%');
+    const rad = w.type==='donut' ? (w.style.showDataLabels&&lPos==='outside'?['44%','66%']:['48%','74%']) : (w.style.showDataLabels&&lPos==='outside'?'64%':'74%');
+    const totDisp = fmtDataLbl(grandSum, w.numberFormat);
+
     chart.setOption({
       color:palette,
-      tooltip:{trigger:'item'},
-      legend:{show:w.style.showLegend,bottom:0,textStyle:{color:theme.mutedTextColor}},
-      series:[{type:'pie',radius:w.type==='donut'?['45%','72%']:'70%',data:entries.map((e,i)=>({name:e.label,value:e.value,itemStyle:{color:cFor(e.label,i)}})),label:{color:theme.textColor}}]
-    });
-  } else if(w.type === 'gauge'){
-    const total = agg(rows.map(r=>r[w.valueField]), w.aggregation);
-    const maxVal = w.kpiTarget || Math.max(100, total*1.25);
-    const pct = maxVal > 0 ? (total/maxVal)*100 : 0;
-    const disp = fmtVal(total, w.numberFormat).length > 10 && w.numberFormat==='currency-brl' ? 'R$ '+fmtVal(total,'compact') : fmtVal(total, w.numberFormat);
-    chart.setOption({
-      series:[{type:'gauge',startAngle:185,endAngle:-5,center:['50%','72%'],radius:'104%',max:maxVal,pointer:{show:false},axisTick:{show:false},splitLine:{show:false},axisLabel:{show:false},progress:{show:true,roundCap:true,width:14,itemStyle:{color:palette[0]}},axisLine:{roundCap:true,lineStyle:{width:14,color:[[1,'rgba(148,163,184,0.18)']]}},title:{offsetCenter:[0,'14%'],color:theme.mutedTextColor,fontSize:11},detail:{valueAnimation:true,offsetCenter:[0,'-16%'],color:theme.textColor,fontSize:17,fontWeight:800,formatter:()=>disp},data:[{value:total,name:pct.toFixed(1)+'% da meta'}]}]
+      title: showTotal ? {text:totDisp,subtext:'Total',left:cx,top:cy,textAlign:'center',textVerticalAlign:'middle',itemGap:2,textStyle:{color:theme.textColor,fontSize:totDisp.length>9?14:18,fontWeight:800},subtextStyle:{color:theme.mutedTextColor,fontSize:10}} : undefined,
+      tooltip:{...tooltipStyle,trigger:'item',formatter:p=>'<b>'+escHtml(p.name)+'</b><br/>'+escHtml(resolvedValField)+': <strong>'+escHtml(fmtVal(p.value,w.numberFormat))+'</strong> ('+p.percent+'%)'},
+      legend:legendOpt,
+      series:[{
+        type:'pie',radius:rad,center:[cx,cy],avoidLabelOverlap:true,
+        itemStyle:{borderRadius:6,borderColor:theme.mode==='dark'?'#0b1320':'#ffffff',borderWidth:2},
+        label:{
+          show:Boolean(w.style.showDataLabels),position:lPos,color:lPos==='inside'?'#ffffff':theme.textColor,fontSize:11,fontWeight:lPos==='inside'?700:500,
+          formatter:p=>{
+            const fv=fmtDataLbl(p.value,w.numberFormat), ps=p.percent.toFixed(1).replace('.',',')+'%';
+            if(lMode==='value') return fv;
+            if(lMode==='percent') return ps;
+            if(lMode==='name-percent') return p.name+': '+ps;
+            if(lMode==='name-value-percent') return p.name+'\\n'+fv+' ('+ps+')';
+            return fv+' ('+ps+')';
+          }
+        },
+        labelLine:{show:Boolean(w.style.showDataLabels && lPos==='outside'),length:10,length2:10,smooth:0.2},
+        data:entries.map((e,i)=>{
+          const isSel = state.crossFilter && state.crossFilter.field===resolvedCatField && state.crossFilter.value===e.label;
+          const isDim = state.crossFilter && state.crossFilter.field===resolvedCatField && state.crossFilter.value!==e.label;
+          return {name:e.label,value:e.value,selected:Boolean(isSel),itemStyle:{color:cFor(e.label,i),opacity:isDim?0.3:1}};
+        })
+      }]
     });
   } else if(w.type === 'funnel'){
     chart.setOption({
       color:palette,
-      tooltip:{trigger:'item'},
-      series:[{type:'funnel',data:entries.map(e=>({name:e.label,value:e.value})),label:{color:theme.textColor}}]
+      tooltip:{...tooltipStyle,trigger:'item',formatter:p=>'<b>'+escHtml(p.name)+'</b><br/>'+escHtml(fmtVal(p.value,w.numberFormat))+' ('+((p.value/grandSum)*100).toFixed(1)+'%)'},
+      legend:legendOpt,
+      series:[{type:'funnel',left:'8%',right:'8%',top:12,bottom:legendPos==='bottom'&&w.style.showLegend?36:12,sort:'descending',gap:4,label:{show:w.style.showDataLabels!==false,position:'inside',color:'#fff',fontSize:11,fontWeight:600,formatter:p=>p.name+' — '+fmtDataLbl(p.value,w.numberFormat)},data:entries.map((e,i)=>({name:e.label,value:e.value,itemStyle:{color:cFor(e.label,i),opacity:state.crossFilter&&state.crossFilter.field===resolvedCatField&&state.crossFilter.value!==e.label?0.32:1}}))}]
     });
   } else if(w.type === 'treemap'){
     chart.setOption({
       color:palette,
-      tooltip:{trigger:'item'},
-      series:[{type:'treemap',data:entries.map(e=>({name:e.label,value:e.value}))}]
+      tooltip:{...tooltipStyle,formatter:p=>'<b>'+escHtml(p.name)+'</b><br/>'+escHtml(fmtVal(p.value,w.numberFormat))+' ('+((p.value/grandSum)*100).toFixed(1)+'%)'},
+      series:[{type:'treemap',roam:false,nodeClick:false,breadcrumb:{show:false},itemStyle:{borderRadius:6,gapWidth:3},label:{show:true,color:'#fff',fontWeight:600},data:entries.map((e,i)=>({name:e.label,value:e.value,itemStyle:{color:cFor(e.label,i)}}))}]
+    });
+  } else if(w.type === 'radar'){
+    const maxV = Math.max(...values, 1) * 1.15;
+    const rc = cFor(resolvedValField, 0);
+    chart.setOption({
+      color:[rc,...palette],
+      tooltip:tooltipStyle,
+      radar:{radius:'46%',center:['50%','52%'],axisNameGap:6,indicator:labels.map(l=>({name:l,max:maxV})),axisName:{color:theme.mutedTextColor,fontSize:10,formatter:v=>v.length>11?v.slice(0,10)+'…':v},splitLine:{lineStyle:{color:theme.surfaceBorder}}},
+      series:[{type:'radar',data:[{value:values,name:resolvedValField,areaStyle:{opacity:0.25,color:rc},lineStyle:{color:rc,width:2.2},itemStyle:{color:rc}}]}]
     });
   } else {
     const isH = w.type === 'horizontalBar';
-    const baseType = (w.type === 'line' || w.type === 'area') ? 'line' : 'bar';
-    const mainCol = cFor(w.valueField, 0);
-    const series = [{
-      name: w.valueField,
-      type: baseType,
-      data: values.map((v,i)=>({value:v, itemStyle:{color: sColors[labels[i]] || mainCol, borderRadius: baseType==='bar'?[6,6,0,0]:0}})),
-      smooth: w.style.smoothLine,
-      areaStyle: w.type === 'area' ? {opacity:0.25} : undefined,
-      lineStyle: baseType==='line' ? {color: mainCol} : undefined,
-      itemStyle: {color: mainCol}
-    }];
-    if(w.analytics && w.analytics.regressionType !== 'none' && !isH && values.length>=2){
-      const reg = linearRegression(values.map((_,i)=>i+1), values);
-      if(reg){
-        series.push({name:'Tendência (R²='+(reg.r2*100).toFixed(1)+'%)', type:'line', data:reg.preds, smooth:true, showSymbol:false, lineStyle:{color:'#f59e0b',width:2.5,type:'dashed'}});
+    const isLine = w.type === 'line' || w.type === 'area';
+    const hasMulti = Boolean(w.seriesField) && w.seriesField !== resolvedCatField && w.type !== 'combo';
+
+    if(hasMulti){
+      const sField = w.seriesField;
+      const sKeys = Array.from(new Set(rows.map(r=>String(r[sField]??'(Vazio)')))).slice(0,12);
+      const multiSeries = sKeys.map((sk, sIdx)=>{
+        const sc = cFor(sk, sIdx);
+        return {
+          name: sk,
+          type: isLine ? 'line' : 'bar',
+          stack: w.style.stacked ? 'total' : undefined,
+          smooth: w.style.smoothLine,
+          barMaxWidth: 38,
+          areaStyle: w.type==='area' ? {opacity:0.25} : undefined,
+          lineStyle: isLine ? {color:sc, width:2.2} : undefined,
+          itemStyle: {color: sc},
+          label: {show:Boolean(w.style.showDataLabels),position:w.style.stacked?'inside':(isH?'right':'top'),color:w.style.stacked?'#fff':theme.mutedTextColor,fontSize:10,formatter:p=>p.value?fmtDataLbl(p.value,w.numberFormat):''},
+          data: labels.map(cl=>{
+            const sub = rows.filter(r=>String(r[resolvedCatField]??'(Vazio)')===cl && String(r[sField]??'(Vazio)')===sk);
+            return {value: sub.length ? agg(sub.map(r=>r[resolvedValField]), w.aggregation) : 0, itemStyle:{color:sc, opacity:state.crossFilter&&state.crossFilter.field===resolvedCatField&&state.crossFilter.value!==cl?0.32:1}};
+          })
+        };
+      });
+      const rot = !isH && labels.length > 7;
+      chart.setOption({
+        color:palette, tooltip:{...tooltipStyle,trigger:'axis'}, legend:legendOpt,
+        grid:{top:legendPos==='top'&&w.style.showLegend?34:18,right:isH&&w.style.showDataLabels?92:(legendPos==='right'&&w.style.showLegend?115:18),bottom:(legendPos==='bottom'&&w.style.showLegend?40:20)+(rot?38:0),left:isH?96:58},
+        xAxis: isH ? {type:'value',axisLabel:{color:theme.mutedTextColor,fontSize:11,formatter:v=>fmtVal(v,'compact')},splitLine:{show:w.style.showGridLines,lineStyle:{color:theme.surfaceBorder}}} : {type:'category',data:labels,axisLabel:{interval:labels.length<=12?0:'auto',color:theme.mutedTextColor,fontSize:11,rotate:rot?28:0,formatter:v=>v.length>16?v.slice(0,15)+'…':v}},
+        yAxis: isH ? {type:'category',data:labels,axisLabel:{color:theme.mutedTextColor,fontSize:11}} : {type:'value',axisLabel:{color:theme.mutedTextColor,fontSize:11,formatter:v=>fmtVal(v,'compact')},splitLine:{show:w.style.showGridLines,lineStyle:{color:theme.surfaceBorder}}},
+        series: multiSeries
+      });
+    } else {
+      const stats = computeStats(values);
+      const outFlags = (w.analytics && w.analytics.highlightOutliers) ? detectOutliers(values) : values.map(()=>false);
+      const outCnt = outFlags.filter(Boolean).length;
+      const extLabels = [...labels];
+      let reg = null;
+      if(!isH && w.analytics && w.analytics.regressionType !== 'none' && values.length >= 2){
+        reg = computeRegression(values.map((y,i)=>({x:i+1,y})), w.analytics.regressionType, w.analytics.forecastPeriods || 0);
+        if(reg && reg.forecastPoints.length) reg.forecastPoints.forEach((_,i)=>extLabels.push('Prev +'+(i+1)));
       }
+      showAnalyticsBanner(reg, outCnt);
+      const fPad = reg ? reg.forecastPoints.length : 0;
+      const mainCol = cFor(resolvedValField, 0);
+
+      // Reference lines (Média / Mediana / Meta da Planilha ou Fixa)
+      const markLineData = [];
+      if(!isH && w.analytics && w.analytics.showAverageLine){
+        markLineData.push({yAxis:stats.mean,lineStyle:{color:'#38bdf8',type:'dashed',width:1.5},label:{position:'insideEndTop',formatter:'Média: '+fmtVal(stats.mean,'compact'),color:'#38bdf8',fontSize:10}});
+      }
+      if(!isH && w.analytics && w.analytics.showMedianLine){
+        markLineData.push({yAxis:stats.median,lineStyle:{color:'#a855f7',type:'dotted',width:1.5},label:{position:'insideEndTop',formatter:'Mediana: '+fmtVal(stats.median,'compact'),color:'#a855f7',fontSize:10}});
+      }
+      if(!isH && w.analytics){
+        const tm = w.analytics.targetMode || (w.analytics.targetField ? 'field' : (w.analytics.targetValue!=null?'fixed':'none'));
+        let tVal = null;
+        if(tm==='field' && w.analytics.targetField){
+          const tr = getFilteredRows(w.analytics.targetSheet || w.sheetName, w.id);
+          if(tr.length) tVal = agg(tr.map(r=>r[w.analytics.targetField]), w.analytics.targetAggregation || 'avg');
+        } else if(tm==='fixed' && w.analytics.targetValue!=null) tVal = w.analytics.targetValue;
+        if(tVal != null && Number.isFinite(tVal)){
+          const tl = w.analytics.targetLabel || w.analytics.targetField || 'Meta';
+          markLineData.push({yAxis:tVal,lineStyle:{color:'#10b981',width:2},label:{position:'insideEndTop',formatter:tl+': '+fmtVal(tVal,'compact'),color:'#10b981',fontSize:10}});
+        }
+      }
+
+      const markAreaData = (!isH && w.analytics && w.analytics.showStdDevBand && stats.stdDev > 0)
+        ? [[{yAxis:Math.max(0,stats.mean-stats.stdDev),itemStyle:{color:'rgba(99,102,241,.09)'},label:{show:true,position:'insideTopRight',formatter:'±1σ',color:theme.mutedTextColor,fontSize:10}},{yAxis:stats.mean+stats.stdDev}]]
+        : [];
+
+      const series = [{
+        name: resolvedValField,
+        type: isLine ? 'line' : 'bar',
+        smooth: w.style.smoothLine,
+        barMaxWidth: 42,
+        symbolSize: 7,
+        lineStyle: isLine ? {color:mainCol,width:2.5} : undefined,
+        itemStyle: {color:mainCol},
+        areaStyle: w.type==='area' ? {color:new echarts.graphic.LinearGradient(0,0,0,1,[{offset:0,color:mainCol+'66'},{offset:1,color:mainCol+'05'}])} : undefined,
+        label: {
+          show: Boolean(w.style.showDataLabels), position: isH?'right':'top', color: theme.textColor, fontSize: 10, fontWeight: 600,
+          formatter: p => {
+            if(p.value==null) return '';
+            const lm = w.style.dataLabelMode || 'value';
+            const ps = ((p.value/grandSum)*100).toFixed(1).replace('.',',')+'%';
+            if(lm==='percent') return ps;
+            if(lm==='value-percent') return fmtDataLbl(p.value,w.numberFormat)+' ('+ps+')';
+            return fmtDataLbl(p.value,w.numberFormat);
+          }
+        },
+        markLine: markLineData.length ? {symbol:'none',data:markLineData} : undefined,
+        markArea: markAreaData.length ? {silent:true,data:markAreaData} : undefined,
+        data: [
+          ...values.map((v,i)=>({
+            value:v,
+            itemStyle:{
+              color: outFlags[i] ? '#f43f5e' : (sColors[labels[i]] || mainCol),
+              opacity: state.crossFilter&&state.crossFilter.field===resolvedCatField&&state.crossFilter.value!==labels[i] ? 0.32 : 1,
+              borderRadius: isLine ? 0 : (isH ? [0,6,6,0] : [6,6,0,0])
+            }
+          })),
+          ...Array(fPad).fill(null)
+        ]
+      }];
+
+      if(w.type === 'combo' && w.secondaryValueField){
+        const sc = cFor(w.secondaryValueField, 1);
+        series.push({name:w.secondaryValueField,type:'line',smooth:true,symbolSize:7,data:[...entries.map(e=>e.sec??0),...Array(fPad).fill(null)],lineStyle:{width:2.5,color:sc},itemStyle:{color:sc}});
+      }
+      if(!isH && w.analytics && w.analytics.movingAveragePeriod >= 2){
+        series.push({name:'Média Móvel ('+w.analytics.movingAveragePeriod+'p)',type:'line',smooth:true,showSymbol:false,data:[...computeMA(values,w.analytics.movingAveragePeriod),...Array(fPad).fill(null)],lineStyle:{color:'#22d3ee',width:2.2}});
+      }
+      if(reg && !isH){
+        const rv = reg.predictedPoints.map(p=>Number(p.y.toFixed(2)));
+        const fv = reg.forecastPoints.map(p=>Number(p.y.toFixed(2)));
+        if(w.analytics.showConfidenceBand){
+          series.push({name:'IC 95% Sup.',type:'line',smooth:true,showSymbol:false,data:[...reg.predictedPoints.map(p=>Number(p.upper.toFixed(2))),...reg.forecastPoints.map(p=>Number(p.upper.toFixed(2)))],lineStyle:{color:'rgba(245,158,11,.4)',width:1,type:'dotted'}});
+          series.push({name:'IC 95% Inf.',type:'line',smooth:true,showSymbol:false,data:[...reg.predictedPoints.map(p=>Number(Math.max(0,p.lower).toFixed(2))),...reg.forecastPoints.map(p=>Number(Math.max(0,p.lower).toFixed(2)))],lineStyle:{color:'rgba(245,158,11,.4)',width:1,type:'dotted'}});
+        }
+        series.push({name:reg.label,type:'line',smooth:true,showSymbol:false,data:[...rv,...Array(fPad).fill(null)],lineStyle:{color:'#f59e0b',width:2.4,type:'dashed'}});
+        if(fv.length){
+          series.push({name:'Previsão ('+fv.length+'p)',type:'line',smooth:true,symbolSize:7,data:[...Array(Math.max(0,rv.length-1)).fill(null),rv[rv.length-1],...fv],lineStyle:{color:'#10b981',width:2.6,type:'dashed'},itemStyle:{color:'#10b981'}});
+        }
+      }
+      const usePareto = !isH && w.analytics && w.analytics.showParetoLine;
+      if(usePareto){
+        series.push({name:'Pareto (%)',type:'line',yAxisIndex:1,smooth:true,symbolSize:6,data:[...computePareto(values),...Array(fPad).fill(null)],lineStyle:{color:'#f59e0b',width:2.4},markLine:{symbol:'none',data:[{yAxis:80,lineStyle:{color:'#f43f5e',type:'dashed',width:1.2},label:{formatter:'80%',color:'#f43f5e',fontSize:10}}]}});
+      }
+
+      const yAxes = isH
+        ? [{type:'category',data:labels,axisLabel:{color:theme.mutedTextColor,fontSize:11}}]
+        : [{type:'value',axisLabel:{color:theme.mutedTextColor,fontSize:11,formatter:v=>fmtVal(v,'compact')},splitLine:{show:w.style.showGridLines,lineStyle:{color:theme.surfaceBorder}}}];
+      if(usePareto) yAxes.push({type:'value',min:0,max:100,axisLabel:{color:'#f59e0b',fontSize:10,formatter:'{value}%'},splitLine:{show:false}});
+      const rot = !isH && extLabels.length > 7;
+
+      const hRight = isH && w.style.showDataLabels ? 96 : (usePareto ? 48 : (legendPos==='right'&&w.style.showLegend ? 115 : 18));
+      chart.setOption({
+        color:palette,
+        tooltip:{...tooltipStyle,trigger:'axis',axisPointer:{type:isLine?'line':'shadow'}},
+        legend:legendOpt,
+        grid:{top:legendPos==='top'&&w.style.showLegend?34:18,right:hRight,bottom:(legendPos==='bottom'&&w.style.showLegend?40:20)+(rot?38:0),left:isH?102:58},
+        xAxis: isH
+          ? {type:'value',axisLabel:{color:theme.mutedTextColor,fontSize:11,formatter:v=>fmtVal(v,'compact')},splitLine:{show:w.style.showGridLines,lineStyle:{color:theme.surfaceBorder}}}
+          : {type:'category',data:extLabels,axisLabel:{interval:extLabels.length<=12?0:'auto',color:theme.mutedTextColor,fontSize:11,rotate:rot?28:0,formatter:v=>v.length>16?v.slice(0,15)+'…':v}},
+        yAxis: yAxes,
+        series
+      });
     }
-    chart.setOption({
-      color:palette,
-      tooltip:{trigger:'axis'},
-      legend:{show:w.style.showLegend,bottom:0,textStyle:{color:theme.mutedTextColor}},
-      grid:{top:16,right:18,bottom:36,left:52},
-      xAxis: isH ? {type:'value',axisLabel:{color:theme.mutedTextColor}} : {type:'category',data:labels,axisLabel:{color:theme.mutedTextColor}},
-      yAxis: isH ? {type:'category',data:labels,axisLabel:{color:theme.mutedTextColor}} : {type:'value',axisLabel:{color:theme.mutedTextColor},splitLine:{lineStyle:{color:theme.surfaceBorder}}},
-      series
-    });
   }
 
   chart.on('click', function(params){
-    if(params.name && w.categoryField){
+    if(params.name && resolvedCatField && !String(params.name).startsWith('Prev +')){
       if(state.crossFilter && state.crossFilter.value === params.name && state.crossFilter.sourceWidgetId === w.id){
         state.crossFilter = null;
       } else {
-        state.crossFilter = {sourceWidgetId:w.id, sheetName:w.sheetName, field:w.categoryField, value:params.name};
+        state.crossFilter = {sourceWidgetId:w.id, sheetName:sheet.name, field:resolvedCatField, value:params.name};
       }
       renderDashboard();
     }
   });
 }
+
+let resizeTimer = null;
+window.addEventListener('resize', ()=>{
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(()=>{ if(state.project) renderDashboard(); }, 180);
+});
 
 if(PAYLOAD.encrypted){
   renderLockScreen();

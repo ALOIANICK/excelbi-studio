@@ -5,6 +5,8 @@ import {
   BarChart3,
   Calendar,
   Check,
+  ClipboardCopy,
+  ClipboardPaste,
   Database,
   Download,
   Eye,
@@ -41,7 +43,10 @@ interface Props {
   isFullscreen: boolean;
   saveStatus?: 'idle' | 'saving' | 'saved' | 'error';
   refreshingData?: boolean;
+  hasCopiedLayout?: boolean;
   onRefreshData?: () => void;
+  onCopyLayout?: () => void;
+  onPasteLayout?: () => void;
   onChangeProjectName: (name: string) => void;
   onToggleEditMode: () => void;
   onToggleFullscreen: () => void;
@@ -92,7 +97,10 @@ export const TopToolbar: React.FC<Props> = ({
   isFullscreen,
   saveStatus = 'idle',
   refreshingData = false,
+  hasCopiedLayout = false,
   onRefreshData,
+  onCopyLayout,
+  onPasteLayout,
   onChangeProjectName,
   onToggleEditMode,
   onToggleFullscreen,
@@ -233,6 +241,32 @@ export const TopToolbar: React.FC<Props> = ({
             title="Atualizar dados das tabelas do Excel agora (também atualiza automaticamente)"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshingData ? 'animate-spin' : ''}`} />
+          </button>
+        )}
+
+        {editMode && onCopyLayout && (
+          <button
+            onClick={onCopyLayout}
+            className="flex items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2 py-1.5 text-xs font-medium text-slate-200 transition hover:border-sky-400 hover:bg-slate-800 hover:text-white"
+            title="Copiar todo o layout (páginas, gráficos, tema e posições) para colar em outro arquivo Excel"
+          >
+            <ClipboardCopy className="h-3.5 w-3.5 text-sky-400" />
+            <span className="hidden 2xl:inline">Copiar Layout</span>
+          </button>
+        )}
+
+        {editMode && onPasteLayout && (
+          <button
+            onClick={onPasteLayout}
+            className={`flex items-center gap-1 rounded-lg border px-2 py-1.5 text-xs font-medium transition ${
+              hasCopiedLayout
+                ? 'border-sky-500/50 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                : 'border-slate-700/80 bg-slate-900 text-slate-300 hover:border-sky-400 hover:bg-slate-800'
+            }`}
+            title="Colar layout copiado de outro arquivo Excel mantendo as bases deste arquivo"
+          >
+            <ClipboardPaste className="h-3.5 w-3.5 text-sky-400" />
+            <span className="hidden 2xl:inline">Colar Layout</span>
           </button>
         )}
 

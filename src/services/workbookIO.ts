@@ -309,13 +309,22 @@ export function stripUnusedColumnsForDashOnly(project: DashboardProject): Workbo
           w.slicerField,
           w.kpiSparklineField,
           w.tableDataBarColumn,
+          w.tableSortColumn,
           ...(w.tableColumns ?? []),
         ]
           .filter(Boolean)
           .forEach((f) => set.add(f!));
       }
-      // Also parse Sheet[Column] references inside Excel formulas
-      const formulas = [w.excelFormula, w.comparisonFormula].filter(Boolean) as string[];
+      if (w.kpiTargetField) {
+        ensureSet(w.kpiTargetSheet || w.sheetName)?.add(w.kpiTargetField);
+      }
+      if (w.analytics?.targetField) {
+        ensureSet(w.analytics.targetSheet || w.sheetName)?.add(w.analytics.targetField);
+      }
+      // Also parse Sheet[Column] references inside Excel formulas and dynamic text widgets
+      const formulas = [w.excelFormula, w.comparisonFormula, w.textContent].filter(
+        Boolean,
+      ) as string[];
       for (const f of formulas) {
         const matches = f.matchAll(/([A-Za-zÀ-ÿ0-9_]+)\[([^\]]+)\]/g);
         for (const m of matches) {

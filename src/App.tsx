@@ -34,6 +34,12 @@ import {
   EncryptedEnvelope,
   encryptJsonPayload,
 } from './services/cryptoService';
+import {
+  applyLayoutTemplateToProject,
+  copyLayoutTemplate,
+  hasSavedLayoutInClipboard,
+  readLayoutTemplate,
+} from './services/layoutClipboard';
 import { TopToolbar } from './components/TopToolbar';
 import { FormulaBar } from './components/FormulaBar';
 import { NavigationMenu } from './components/NavigationMenu';
@@ -81,6 +87,10 @@ export default function App() {
   const [workbookReady, setWorkbookReady] = useState(false);
   const [saveStatus, setSaveStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const [refreshingData, setRefreshingData] = useState(false);
+  const [hasCopiedLayout, setHasCopiedLayout] = useState<boolean>(() =>
+    hasSavedLayoutInClipboard(),
+  );
+  const [toastMsg, setToastMsg] = useState<{ text: string; kind: 'ok' | 'warn' } | null>(null);
   const [editMode, setEditMode] = useState(true);
   const [zenFullscreen, setZenFullscreen] = useState(false);
   const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null);
@@ -635,6 +645,45 @@ export default function App() {
     [integratedSheets, project.sheets, activePage.widgets.length, updateActivePageWidgets],
   );
 
+  const showToast = useCallback((text: string, kind: 'ok' | 'warn' = 'ok') => {
+    setToastMsg({ text, kind });
+  }, []);
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const t = setTimeout(() => setToastMsg(null), 4200);
+    return () => clearTimeout(t);
+  }, [toastMsg]);
+
+  const handleCopyLayout = useCallback(async () => {
+    const res = await copyLayoutTemplate(project);
+    setHasCopiedLayout(true);
+    showToast(
+      `Layout copiado (${res.pagesCount} pág., ${res.widgetsCount} visuais)! Abra o outro arquivo Excel e clique em Colar Layout.`,
+      'ok',
+    );
+  }, [project, showToast]);
+
+  const handlePasteLayout = useCallback(async () => {
+    const template = await readLayoutTemplate();
+    if (!template) {
+      showToast(
+        'Nenhum layout copiado encontrado. Clique em "Copiar Layout" no outro arquivo primeiro.',
+        'warn',
+      );
+      return;
+    }
+    setProject((prev) => applyLayoutTemplateToProject(prev, template));
+    setSelectedWidgetId(null);
+    setActiveFilters([]);
+    setCrossFilter(null);
+    const totalWidgets = template.pages.reduce((s, p) => s + p.widgets.length, 0);
+    showToast(
+      `Layout colado (${template.pages.length} pág., ${totalWidgets} visuais) e conectado às abas deste arquivo!`,
+      'ok',
+    );
+  }, [showToast]);
+
   const handleResetToStarter = useCallback(() => {
     if (workbookFileKeyRef.current) {
       clearLocalWorkbookCache(workbookFileKeyRef.current);
@@ -853,9 +902,12 @@ export default function App() {
           isFullscreen={zenFullscreen}
           saveStatus={saveStatus}
           refreshingData={refreshingData}
+          hasCopiedLayout={hasCopiedLayout}
           onRefreshData={() => {
             handleSyncExcelSheets().catch(() => {});
           }}
+          onCopyLayout={handleCopyLayout}
+          onPasteLayout={handlePasteLayout}
           onChangeProjectName={(name) => updateProject({ name })}
           onToggleEditMode={() => {
             setEditMode((v) => !v);
@@ -945,6 +997,8 @@ export default function App() {
             onQuickAddWidget={handleAddWidget}
             onOpenDataSources={() => setShowDataSources(true)}
             onLoadDemoTemplate={!excelConnected ? handleLoadDemoTemplate : undefined}
+            onPasteLayout={handlePasteLayout}
+            hasCopiedLayout={hasCopiedLayout}
             onSelectTheme={(themeId) =>
               updateProject({ themeId, customBackground: undefined })
             }
@@ -992,6 +1046,19 @@ export default function App() {
           onRequestSecurityModal={() => setShowSecurity(true)}
           onClose={() => setShowExport(false)}
         />
+      )}
+
+      {/* Toast de feedback (Copiar / Colar Layout) */}
+      {toastMsg && (
+        <div
+          className={`fixed bottom-5 left-1/2 z-[120] -translate-x-1/2 rounded-full border px-4 py-2 text-xs font-semibold shadow-2xl backdrop-blur-xl ${
+            toastMsg.kind === 'ok'
+              ? 'border-emerald-400/50 bg-slate-950/95 text-emerald-300'
+              : 'border-amber-400/50 bg-slate-950/95 text-amber-300'
+          }`}
+        >
+          {toastMsg.text}
+        </div>
       )}
     </div>
   );
