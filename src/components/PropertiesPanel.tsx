@@ -546,65 +546,99 @@ export const PropertiesPanel: React.FC<Props> = ({
 
                   return (
                     <div className="space-y-3">
-                      {/* 1. Hierarquia de Linhas (Expandir / Recolher estilo Power BI) */}
-                      <div className="space-y-1.5 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
+                      {/* 1. Hierarquia de Linhas (Camadas Expansíveis estilo Power BI) */}
+                      <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
                         <div className="flex items-center justify-between">
                           <label className="text-[10px] font-bold tracking-wide text-sky-300 uppercase">
-                            Hierarquia de Linhas ({rowHierarchy.length})
+                            Hierarquia / Camadas ({rowHierarchy.length})
                           </label>
-                          <span className="text-[9px] text-slate-400">Expandir / Recolher</span>
+                          <span className="text-[9px] text-slate-400">↑ ↓ muda a camada</span>
                         </div>
+                        <p className="text-[10px] leading-tight text-slate-400">
+                          A camada superior agrupa a de baixo. Use as setas{' '}
+                          <strong className="text-sky-300">↑ ↓</strong> para trocar a ordem de
+                          granularidade.
+                        </p>
 
-                        <div className="space-y-1">
+                        <div className="space-y-1.5">
                           {rowHierarchy.map((field, idx) => (
                             <div
                               key={`${field}-${idx}`}
-                              className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900/90 px-2 py-1"
+                              style={{ marginLeft: `${Math.min(idx, 4) * 10}px` }}
+                              className="flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900/95 px-2 py-1.5 shadow-sm"
                             >
-                              <span className="w-4 shrink-0 text-[10px] font-bold text-sky-400">
-                                {idx + 1}.
-                              </span>
-                              <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-200">
-                                {field}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={idx === 0}
-                                onClick={() => {
-                                  const next = [...rowHierarchy];
-                                  [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
-                                  updateRowHierarchy(next);
-                                }}
-                                className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-25"
-                                title="Subir nível"
+                              <span
+                                className={`shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold ${
+                                  idx === 0
+                                    ? 'bg-sky-500/25 text-sky-300'
+                                    : 'bg-slate-800 text-slate-300'
+                                }`}
+                                title={
+                                  idx === 0
+                                    ? 'Camada principal (nível mais externo)'
+                                    : `Dentro de ${rowHierarchy[idx - 1]}`
+                                }
                               >
-                                <ArrowUp className="h-3 w-3" />
-                              </button>
-                              <button
-                                type="button"
-                                disabled={idx === rowHierarchy.length - 1}
-                                onClick={() => {
-                                  const next = [...rowHierarchy];
-                                  [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
-                                  updateRowHierarchy(next);
-                                }}
-                                className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-25"
-                                title="Descer nível"
-                              >
-                                <ArrowDown className="h-3 w-3" />
-                              </button>
-                              {rowHierarchy.length > 1 && (
+                                {idx === 0 ? '1º' : `↳ ${idx + 1}º`}
+                              </span>
+
+                              <div className="min-w-0 flex-1">
+                                <CustomSelect
+                                  value={field}
+                                  options={currentSheet.columns
+                                    .filter((c) => c.name === field || !rowHierarchy.includes(c.name))
+                                    .map((c) => ({
+                                      value: c.name,
+                                      label: c.name,
+                                      badge: c.type,
+                                    }))}
+                                  onChange={(val) => {
+                                    const next = rowHierarchy.map((f, i) => (i === idx ? val : f));
+                                    updateRowHierarchy(next);
+                                  }}
+                                />
+                              </div>
+
+                              <div className="flex shrink-0 items-center gap-0.5">
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    updateRowHierarchy(rowHierarchy.filter((_, i) => i !== idx))
-                                  }
-                                  className="rounded p-0.5 text-rose-400 hover:bg-rose-500/20"
-                                  title="Remover nível"
+                                  disabled={idx === 0}
+                                  onClick={() => {
+                                    const next = [...rowHierarchy];
+                                    [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                    updateRowHierarchy(next);
+                                  }}
+                                  className="flex h-6 w-6 items-center justify-center rounded-md border border-slate-700 bg-slate-800/90 text-sky-300 transition hover:border-sky-400 hover:bg-sky-500/20 hover:text-white disabled:cursor-not-allowed disabled:opacity-25"
+                                  title="Mover para camada superior (mais abrangente)"
                                 >
-                                  <Trash2 className="h-3 w-3" />
+                                  <ArrowUp className="h-3.5 w-3.5" />
                                 </button>
-                              )}
+                                <button
+                                  type="button"
+                                  disabled={idx === rowHierarchy.length - 1}
+                                  onClick={() => {
+                                    const next = [...rowHierarchy];
+                                    [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                                    updateRowHierarchy(next);
+                                  }}
+                                  className="flex h-6 w-6 items-center justify-center rounded-md border border-slate-700 bg-slate-800/90 text-sky-300 transition hover:border-sky-400 hover:bg-sky-500/20 hover:text-white disabled:cursor-not-allowed disabled:opacity-25"
+                                  title="Mover para camada inferior (dentro da anterior)"
+                                >
+                                  <ArrowDown className="h-3.5 w-3.5" />
+                                </button>
+                                {rowHierarchy.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateRowHierarchy(rowHierarchy.filter((_, i) => i !== idx))
+                                    }
+                                    className="flex h-6 w-6 items-center justify-center rounded-md border border-transparent text-rose-400 transition hover:border-rose-500/40 hover:bg-rose-500/20"
+                                    title="Remover camada"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                )}
+                              </div>
                             </div>
                           ))}
                         </div>
@@ -613,7 +647,7 @@ export const PropertiesPanel: React.FC<Props> = ({
                           <div className="pt-1">
                             <CustomSelect
                               value=""
-                              placeholder="+ Adicionar subnível na hierarquia..."
+                              placeholder="+ Adicionar camada dentro desta hierarquia..."
                               options={availableRowCols.map((c) => ({
                                 value: c.name,
                                 label: `+ ${c.name}`,
@@ -705,16 +739,44 @@ export const PropertiesPanel: React.FC<Props> = ({
                                   />
                                 </div>
                                 {valueSpecs.length > 1 && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      updateValueSpecs(valueSpecs.filter((_, i) => i !== idx))
-                                    }
-                                    className="rounded p-1 text-rose-400 hover:bg-rose-500/20"
-                                    title="Remover métrica"
-                                  >
-                                    <Trash2 className="h-3 w-3" />
-                                  </button>
+                                  <div className="flex shrink-0 items-center gap-0.5">
+                                    <button
+                                      type="button"
+                                      disabled={idx === 0}
+                                      onClick={() => {
+                                        const next = [...valueSpecs];
+                                        [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                        updateValueSpecs(next);
+                                      }}
+                                      className="flex h-6 w-6 items-center justify-center rounded-md border border-slate-700 bg-slate-800/90 text-emerald-300 transition hover:border-emerald-400 hover:bg-emerald-500/20 hover:text-white disabled:opacity-25"
+                                      title="Mover métrica para cima / esquerda"
+                                    >
+                                      <ArrowUp className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={idx === valueSpecs.length - 1}
+                                      onClick={() => {
+                                        const next = [...valueSpecs];
+                                        [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                                        updateValueSpecs(next);
+                                      }}
+                                      className="flex h-6 w-6 items-center justify-center rounded-md border border-slate-700 bg-slate-800/90 text-emerald-300 transition hover:border-emerald-400 hover:bg-emerald-500/20 hover:text-white disabled:opacity-25"
+                                      title="Mover métrica para baixo / direita"
+                                    >
+                                      <ArrowDown className="h-3 w-3" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        updateValueSpecs(valueSpecs.filter((_, i) => i !== idx))
+                                      }
+                                      className="flex h-6 w-6 items-center justify-center rounded-md text-rose-400 hover:bg-rose-500/20"
+                                      title="Remover métrica"
+                                    >
+                                      <Trash2 className="h-3 w-3" />
+                                    </button>
+                                  </div>
                                 )}
                               </div>
 

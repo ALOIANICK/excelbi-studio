@@ -94,6 +94,11 @@ export const MatrixWidget: React.FC<Props> = ({
     return list;
   }, [widget.matrixRowFields, widget.matrixRowField, widget.matrixSubRowField, widget.categoryField, sheet]);
 
+  const rowFieldsKey = rowFields.join('|||');
+  useEffect(() => {
+    setExpandedIds(new Set());
+  }, [rowFieldsKey]);
+
   const colField = widget.matrixColField;
 
   // Resolve múltiplos valores (compatível com matrixValues ou valueField único legado)
