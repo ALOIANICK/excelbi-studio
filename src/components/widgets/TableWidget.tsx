@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Download, Link2, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Search, X } from 'lucide-react';
 import {
   ActiveFilter,
   CrossFilter,
@@ -29,7 +29,7 @@ export const TableWidget: React.FC<Props> = ({
   onCrossFilter,
 }) => {
   const [search, setSearch] = useState(activeFilter?.searchQuery ?? '');
-  const [syncWithDash, setSyncWithDash] = useState(true);
+  const syncWithDash = widget.searchSyncWithDashboard !== false;
   const [sortCol, setSortCol] = useState<string | null>(widget.tableSortColumn || null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>(widget.tableSortDir || 'desc');
 
@@ -40,6 +40,13 @@ export const TableWidget: React.FC<Props> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeFilter?.searchQuery]);
+
+  // Se o analista desativar a sincronização no painel direito enquanto havia busca ativa, limpa o filtro externo
+  useEffect(() => {
+    if (!syncWithDash && activeFilter?.searchQuery && onChangeFilter) {
+      onChangeFilter(null);
+    }
+  }, [syncWithDash, activeFilter?.searchQuery, onChangeFilter]);
 
   // Sincroniza se o analista mudar a ordenação padrão no painel lateral
   useEffect(() => {
@@ -116,24 +123,6 @@ export const TableWidget: React.FC<Props> = ({
     }
   };
 
-  const toggleSyncWithDash = () => {
-    const nextSync = !syncWithDash;
-    setSyncWithDash(nextSync);
-    if (!onChangeFilter || !sheet) return;
-    if (nextSync && search.trim()) {
-      onChangeFilter({
-        widgetId: widget.id,
-        sheetName: sheet.name,
-        field: columns[0] || sheet.columns[0]?.name || '',
-        searchQuery: search,
-        searchFields: columns,
-        global: true,
-      });
-    } else if (!nextSync) {
-      onChangeFilter(null);
-    }
-  };
-
   const dataBarMax = useMemo(() => {
     if (!widget.tableDataBarColumn) return 1;
     return Math.max(
@@ -207,26 +196,6 @@ export const TableWidget: React.FC<Props> = ({
             </button>
           )}
         </div>
-        {onChangeFilter && (
-          <button
-            type="button"
-            onClick={toggleSyncWithDash}
-            title={
-              syncWithDash
-                ? 'Pesquisa sincronizada: filtra todos os gráficos do dashboard'
-                : 'Pesquisa local: filtra apenas esta tabela (clique para sincronizar)'
-            }
-            className="flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition"
-            style={{
-              borderColor: syncWithDash ? accent : theme.surfaceBorder,
-              backgroundColor: syncWithDash ? `${accent}22` : 'transparent',
-              color: syncWithDash ? accent : theme.mutedTextColor,
-            }}
-          >
-            <Link2 className="h-3 w-3" />
-            <span className="hidden sm:inline">Filtrar dash</span>
-          </button>
-        )}
         <span className="text-[11px] opacity-65 whitespace-nowrap" style={{ color: theme.mutedTextColor }}>
           {filteredRows.length} linhas
         </span>

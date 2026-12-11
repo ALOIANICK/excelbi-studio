@@ -179,6 +179,8 @@ export interface DashboardWidget {
   tableDataBarColumn?: string;
   tableSortColumn?: string;
   tableSortDir?: 'asc' | 'desc';
+  // Sincronização da barra de pesquisa (Matriz e Tabela) com os outros gráficos do dashboard
+  searchSyncWithDashboard?: boolean;
 
   // Slicer (Filtro estilo Power BI)
   slicerMode?: SlicerDisplayMode;

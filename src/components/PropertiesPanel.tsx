@@ -1132,6 +1132,19 @@ export const PropertiesPanel: React.FC<Props> = ({
                         className="accent-indigo-500"
                       />
                     </label>
+                    <label className="flex items-center justify-between text-xs text-slate-300">
+                      <span>Pesquisa filtra outros gráficos</span>
+                      <input
+                        type="checkbox"
+                        checked={selectedWidget.searchSyncWithDashboard !== false}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, {
+                            searchSyncWithDashboard: e.target.checked,
+                          })
+                        }
+                        className="accent-sky-500"
+                      />
+                    </label>
                   </div>
                 )}
 
@@ -1283,6 +1296,19 @@ export const PropertiesPanel: React.FC<Props> = ({
                             onUpdateWidget(selectedWidget.id, { tableShowTotals: e.target.checked })
                           }
                           className="accent-indigo-500"
+                        />
+                      </label>
+                      <label className="flex items-center justify-between text-xs text-slate-300">
+                        <span>Pesquisa filtra outros gráficos</span>
+                        <input
+                          type="checkbox"
+                          checked={selectedWidget.searchSyncWithDashboard !== false}
+                          onChange={(e) =>
+                            onUpdateWidget(selectedWidget.id, {
+                              searchSyncWithDashboard: e.target.checked,
+                            })
+                          }
+                          className="accent-sky-500"
                         />
                       </label>
                     </div>

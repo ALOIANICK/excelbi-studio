@@ -4,7 +4,6 @@ import {
   ChevronRight,
   ChevronsDownUp,
   ChevronsUpDown,
-  Link2,
   Search,
   X,
 } from 'lucide-react';
@@ -53,7 +52,7 @@ export const MatrixWidget: React.FC<Props> = ({
   onCrossFilter,
 }) => {
   const [search, setSearch] = useState(activeFilter?.searchQuery ?? '');
-  const [syncWithDash, setSyncWithDash] = useState(true);
+  const syncWithDash = widget.searchSyncWithDashboard !== false;
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
 
   // Sincroniza caso o usuário clique em "Limpar Filtros" na barra superior
@@ -63,6 +62,13 @@ export const MatrixWidget: React.FC<Props> = ({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeFilter?.searchQuery]);
+
+  // Se o analista desativar a sincronização no painel direito enquanto havia busca ativa, limpa o filtro externo
+  useEffect(() => {
+    if (!syncWithDash && activeFilter?.searchQuery && onChangeFilter) {
+      onChangeFilter(null);
+    }
+  }, [syncWithDash, activeFilter?.searchQuery, onChangeFilter]);
 
   const sheet = useMemo(
     () =>
@@ -126,24 +132,6 @@ export const MatrixWidget: React.FC<Props> = ({
       } else {
         onChangeFilter(null);
       }
-    }
-  };
-
-  const toggleSyncWithDash = () => {
-    const nextSync = !syncWithDash;
-    setSyncWithDash(nextSync);
-    if (!onChangeFilter || !sheet) return;
-    if (nextSync && search.trim()) {
-      onChangeFilter({
-        widgetId: widget.id,
-        sheetName: sheet.name,
-        field: rowFields[0] || sheet.columns[0]?.name || '',
-        searchQuery: search,
-        searchFields: searchableFields,
-        global: true,
-      });
-    } else if (!nextSync) {
-      onChangeFilter(null);
     }
   };
 
@@ -279,27 +267,6 @@ export const MatrixWidget: React.FC<Props> = ({
             </button>
           )}
         </div>
-
-        {onChangeFilter && (
-          <button
-            type="button"
-            onClick={toggleSyncWithDash}
-            title={
-              syncWithDash
-                ? 'Pesquisa sincronizada: filtra todos os outros gráficos do dashboard'
-                : 'Pesquisa local: filtra apenas esta matriz (clique para sincronizar com o dashboard)'
-            }
-            className="flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition"
-            style={{
-              borderColor: syncWithDash ? accent : theme.surfaceBorder,
-              backgroundColor: syncWithDash ? `${accent}22` : 'transparent',
-              color: syncWithDash ? accent : theme.mutedTextColor,
-            }}
-          >
-            <Link2 className="h-3 w-3" />
-            <span className="hidden sm:inline">Filtrar dash</span>
-          </button>
-        )}
 
         {hasHierarchy && (
           <div className="flex shrink-0 items-center gap-1">

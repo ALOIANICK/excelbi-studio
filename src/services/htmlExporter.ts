@@ -1319,12 +1319,13 @@ function renderWidget(w, body){
       : (w.valueField ? [{field:w.valueField, aggregation:w.aggregation||'sum', numberFormat:w.numberFormat||'auto'}] : []);
     if(!rFields.length || !specs.length) return;
 
+    const mSync = w.searchSyncWithDashboard !== false;
     if(!state.matrixUi[w.id]){
-      state.matrixUi[w.id] = {search:'', sync:true, expanded:{}};
+      state.matrixUi[w.id] = {search:'', expanded:{}};
     }
     const mui = state.matrixUi[w.id];
     const hasFilter = state.filters.find(f=>f.widgetId===w.id);
-    if(!hasFilter && mui.sync && mui.search) mui.search = '';
+    if(!hasFilter && mSync && mui.search) mui.search = '';
     const searchFields = [...rFields, ...(cField && !rFields.includes(cField) ? [cField] : [])];
 
     const mRows = mui.search.trim()
@@ -1374,7 +1375,7 @@ function renderWidget(w, body){
     cKeys.forEach(ck=>{ colTots[ck] = calcSpecs(hasColPivot ? mRows.filter(r=>String(r[cField]??'(Vazio)')===ck) : mRows); });
     const grandTots = calcSpecs(mRows);
 
-    // Toolbar (Pesquisa sincronizada + Expandir/Recolher)
+    // Toolbar (Pesquisa + Expandir/Recolher)
     const tb = document.createElement('div');
     tb.className = 'tbl-toolbar';
     const inp = document.createElement('input');
@@ -1384,26 +1385,13 @@ function renderWidget(w, body){
     inp.value = mui.search;
     inp.oninput = ()=>{
       mui.search = inp.value;
-      if(mui.sync){
+      if(mSync){
         state.filters = state.filters.filter(f=>f.widgetId!==w.id);
         if(mui.search.trim()) state.filters.push({widgetId:w.id, sheetName:sheet.name, field:rFields[0], searchQuery:mui.search, searchFields, global:true});
       }
       renderDashboard();
     };
     tb.appendChild(inp);
-
-    const syncBtn = document.createElement('button');
-    syncBtn.className = 'tbl-btn';
-    syncBtn.textContent = mui.sync ? '🔗 Dash' : 'Local';
-    syncBtn.title = 'Sincronizar pesquisa da matriz com os outros gráficos';
-    if(mui.sync){ syncBtn.style.borderColor = accent; syncBtn.style.color = accent; }
-    syncBtn.onclick = ()=>{
-      mui.sync = !mui.sync;
-      state.filters = state.filters.filter(f=>f.widgetId!==w.id);
-      if(mui.sync && mui.search.trim()) state.filters.push({widgetId:w.id, sheetName:sheet.name, field:rFields[0], searchQuery:mui.search, searchFields, global:true});
-      renderDashboard();
-    };
-    tb.appendChild(syncBtn);
 
     if(hasHier){
       const expBtn = document.createElement('button');
@@ -1530,12 +1518,13 @@ function renderWidget(w, body){
       ? w.tableColumns.filter(c=>sheet.columns.some(sc=>sc.name===c))
       : sheet.columns.slice(0,8).map(c=>c.name);
     const numCols = new Set(sheet.columns.filter(c=>c.type==='number').map(c=>c.name));
+    const tSync = w.searchSyncWithDashboard !== false;
     if(!state.tableUi[w.id]){
-      state.tableUi[w.id] = {search:'', sync:true, sortCol: w.tableSortColumn || null, sortDir: w.tableSortDir || 'desc'};
+      state.tableUi[w.id] = {search:'', sortCol: w.tableSortColumn || null, sortDir: w.tableSortDir || 'desc'};
     }
     const ui = state.tableUi[w.id];
     const hasTblFilter = state.filters.find(f=>f.widgetId===w.id);
-    if(!hasTblFilter && ui.sync && ui.search) ui.search = '';
+    if(!hasTblFilter && tSync && ui.search) ui.search = '';
 
     const getViewRows = () => {
       let vr = rows;
@@ -1560,17 +1549,6 @@ function renderWidget(w, body){
     inp.dataset.keepFocus = 'table-search-' + w.id;
     inp.placeholder = 'Pesquisar registros...';
     inp.value = ui.search;
-    const syncBtn = document.createElement('button');
-    syncBtn.className = 'tbl-btn';
-    syncBtn.textContent = ui.sync ? '🔗 Dash' : 'Local';
-    syncBtn.title = 'Sincronizar pesquisa da tabela com os outros gráficos';
-    if(ui.sync){ syncBtn.style.borderColor = accent; syncBtn.style.color = accent; }
-    syncBtn.onclick = ()=>{
-      ui.sync = !ui.sync;
-      state.filters = state.filters.filter(f=>f.widgetId!==w.id);
-      if(ui.sync && ui.search.trim()) state.filters.push({widgetId:w.id, sheetName:sheet.name, field:cols[0]||'', searchQuery:ui.search, searchFields:cols, global:true});
-      renderDashboard();
-    };
     const cnt = document.createElement('span');
     cnt.style.cssText = 'font-size:11px;opacity:.65;white-space:nowrap';
     const csvBtn = document.createElement('button');
@@ -1585,7 +1563,7 @@ function renderWidget(w, body){
       const a = document.createElement('a'); a.href=url; a.download=(w.title||'tabela')+'.csv'; a.click();
       setTimeout(()=>URL.revokeObjectURL(url),1000);
     };
-    tb.appendChild(inp); tb.appendChild(syncBtn); tb.appendChild(cnt); tb.appendChild(csvBtn);
+    tb.appendChild(inp); tb.appendChild(cnt); tb.appendChild(csvBtn);
     body.appendChild(tb);
 
     const thBg = theme.mode==='dark' ? '#0d1729' : '#f1f5f9';
@@ -1669,7 +1647,7 @@ function renderWidget(w, body){
 
     inp.oninput = ()=>{
       ui.search = inp.value;
-      if(ui.sync){
+      if(tSync){
         state.filters = state.filters.filter(f=>f.widgetId!==w.id);
         if(ui.search.trim()) state.filters.push({widgetId:w.id, sheetName:sheet.name, field:cols[0]||'', searchQuery:ui.search, searchFields:cols, global:true});
         renderDashboard();
