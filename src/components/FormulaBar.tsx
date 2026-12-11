@@ -115,11 +115,12 @@ export const FormulaBar: React.FC<Props> = ({
               selectedWidget.valueField ||
               currentSheet?.columns.find((c) => c.type === 'number')?.name ||
               'Receita';
+            const sName = currentSheet?.name || 'Vendas';
+            const safeSheet = /[^A-Za-zÀ-ÿ0-9_.]/.test(sName) ? `'${sName}'` : sName;
             onUpdateWidget(selectedWidget.id, {
               useExcelFormula: nextEnabled,
               excelFormula:
-                selectedWidget.excelFormula ||
-                `=SOMA(${currentSheet?.name || 'Vendas'}[${defaultCol}])`,
+                selectedWidget.excelFormula || `=SOMA(${safeSheet}[${defaultCol}])`,
             });
           }}
           className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-bold transition ${
@@ -223,7 +224,10 @@ export const FormulaBar: React.FC<Props> = ({
                           key={c.name}
                           type="button"
                           onClick={() => {
-                            insertSnippetAtCursor(`${s.name}[${c.name}]`);
+                            const safeSheet = /[^A-Za-zÀ-ÿ0-9_.]/.test(s.name)
+                              ? `'${s.name}'`
+                              : s.name;
+                            insertSnippetAtCursor(`${safeSheet}[${c.name}]`);
                             setShowColumns(false);
                           }}
                           className="flex w-full items-center justify-between rounded-lg px-2 py-1 text-left text-xs text-slate-200 hover:bg-indigo-600/25"

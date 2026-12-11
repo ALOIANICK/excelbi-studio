@@ -6,7 +6,17 @@ import {
   computeRegression,
   detectOutliers,
 } from '../analyticsEngine';
-import { applyFiltersToSheets, buildMatrixPivot, inferSheetColumns, toIsoDateString } from '../dataProcessor';
+import {
+  aggregateValues,
+  applyFiltersToSheets,
+  buildHierarchicalMatrix,
+  buildMatrixPivot,
+  formatValue,
+  groupAndAggregate,
+  inferSheetColumns,
+  toIsoDateString,
+  toNumeric,
+} from '../dataProcessor';
 import {
   createPasswordVerifier,
   decryptJsonPayload,
@@ -304,5 +314,127 @@ describe('Standalone HTML Exporter Parity & Syntax Validation', () => {
     expect(html).not.toContain('Cloud BI');
     const scriptBody = extractRuntimeScript(html);
     expect(() => new Function(scriptBody)).not.toThrow();
+  });
+});
+
+describe('Percent Formatting, MAX/MIN Formulas, Hierarchical Matrix, Search & Axis Sorting', () => {
+  it('parses and formats percentages > 200% accurately (935% stays 935%, never 9,35%)', () => {
+    expect(toNumeric('935%')).toBeCloseTo(9.35, 6);
+    expect(toNumeric('935,5%')).toBeCloseTo(9.355, 6);
+    expect(formatValue(9.35, 'percent')).toBe('935%');
+    expect(formatValue(9.355, 'percent')).toBe('935,5%');
+    expect(formatValue(0.45, 'percent')).toBe('45%');
+
+    const maxPct = aggregateValues(['120%', '935%', '45,5%'], 'max');
+    expect(maxPct).toBeCloseTo(9.35, 6);
+    expect(formatValue(maxPct, 'percent')).toBe('935%');
+  });
+
+  it('evaluates MÁXIMO, MÍNIMO, MÁXIMOSES, MÍNIMOSES, MAIOR, MENOR on % strings and sheet names with spaces', () => {
+    const pctRows = [
+      { Regiao: 'Sudeste', Crescimento: '935%', Margem: 0.42 },
+      { Regiao: 'Sul', Crescimento: '125,5%', Margem: 0.35 },
+      { Regiao: 'Sudeste', Crescimento: '45%', Margem: 0.51 },
+    ];
+    const spaceSheets: WorkbookSheet[] = [
+      {
+        id: 'sp1',
+        name: 'Base Vendas',
+        columns: inferSheetColumns(pctRows),
+        rows: pctRows,
+        integrated: true,
+      },
+    ];
+
+    expect(evaluateExcelFormula("=MÁXIMO('Base Vendas'[Crescimento])", spaceSheets).value).toBeCloseTo(9.35, 5);
+    expect(evaluateExcelFormula('=MÁXIMO(Base Vendas[Crescimento])', spaceSheets).value).toBeCloseTo(9.35, 5);
+    expect(evaluateExcelFormula('=MÍNIMO(Base Vendas[Crescimento])', spaceSheets).value).toBeCloseTo(0.45, 5);
+    expect(evaluateExcelFormula('=MÁX(Base Vendas[Margem])', spaceSheets).value).toBeCloseTo(0.51, 5);
+    expect(evaluateExcelFormula('=MÍN(Base Vendas[Margem])', spaceSheets).value).toBeCloseTo(0.35, 5);
+    expect(
+      evaluateExcelFormula('=MÁXIMOSES(Base Vendas[Crescimento]; Base Vendas[Regiao]; "Sul")', spaceSheets).value,
+    ).toBeCloseTo(1.255, 5);
+    expect(evaluateExcelFormula('=MAIOR(Base Vendas[Crescimento]; 2)', spaceSheets).value).toBeCloseTo(1.255, 5);
+  });
+
+  it('builds 3-level hierarchical matrix with multiple per-field aggregations', () => {
+    const hierRows = [
+      { Pais: 'Brasil', Estado: 'SP', Categoria: 'Cloud', Receita: 1000, Taxa: 9.35 },
+      { Pais: 'Brasil', Estado: 'SP', Categoria: 'ERP', Receita: 500, Taxa: 1.2 },
+      { Pais: 'Brasil', Estado: 'RJ', Categoria: 'Cloud', Receita: 800, Taxa: 2.5 },
+      { Pais: 'Chile', Estado: 'RM', Categoria: 'Cloud', Receita: 600, Taxa: 0.8 },
+    ];
+    const m = buildHierarchicalMatrix(
+      hierRows,
+      ['Pais', 'Estado', 'Categoria'],
+      undefined,
+      [
+        { field: 'Receita', aggregation: 'sum', numberFormat: 'currency-brl' },
+        { field: 'Taxa', aggregation: 'max', numberFormat: 'percent' },
+        { field: 'Categoria', aggregation: 'count', numberFormat: 'integer' },
+      ],
+      'value-desc',
+    );
+    expect(m.nodes).toHaveLength(2);
+    expect(m.nodes[0].label).toBe('Brasil');
+    expect(m.nodes[0].rowTotals[0]).toBe(2300); // sum Receita
+    expect(m.nodes[0].rowTotals[1]).toBeCloseTo(9.35, 5); // max Taxa (935%)
+    expect(m.nodes[0].rowTotals[2]).toBe(3); // count
+    expect(m.nodes[0].children).toHaveLength(2); // SP, RJ
+    expect(m.nodes[0].children[0].label).toBe('SP');
+    expect(m.nodes[0].children[0].children).toHaveLength(2); // Cloud, ERP
+  });
+
+  it('filters sheets with accent-insensitive searchQuery across searchFields', () => {
+    const cityRows = [
+      { Cidade: 'São Paulo', Pais: 'Brasil', Valor: 100 },
+      { Cidade: 'Curitiba', Pais: 'Brasil', Valor: 200 },
+      { Cidade: 'Santiago', Pais: 'Chile', Valor: 300 },
+    ];
+    const citySheets: WorkbookSheet[] = [
+      { id: 'c1', name: 'Geo', columns: inferSheetColumns(cityRows), rows: cityRows, integrated: true },
+    ];
+    const filtered = applyFiltersToSheets(
+      citySheets,
+      [{ widgetId: 'w-search', sheetName: 'Geo', field: 'Cidade', searchQuery: 'sao', global: true }],
+      null,
+    );
+    expect(filtered[0].rows).toHaveLength(1);
+    expect(filtered[0].rows[0].Cidade).toBe('São Paulo');
+  });
+
+  it('sorts X-axis by another column (sortByField) and supports reverseOrder', () => {
+    const monthRows = [
+      { MesNome: 'Março', Ordem: 3, Receita: 300 },
+      { MesNome: 'Janeiro', Ordem: 1, Receita: 500 },
+      { MesNome: 'Fevereiro', Ordem: 2, Receita: 100 },
+    ];
+    const sorted = groupAndAggregate(
+      monthRows,
+      'MesNome',
+      'Receita',
+      'sum',
+      undefined,
+      'avg',
+      'none',
+      undefined,
+      'Ordem',
+      false,
+    );
+    expect(sorted.map((r) => r.label)).toEqual(['Janeiro', 'Fevereiro', 'Março']);
+
+    const reversed = groupAndAggregate(
+      monthRows,
+      'MesNome',
+      'Receita',
+      'sum',
+      undefined,
+      'avg',
+      'none',
+      undefined,
+      'Ordem',
+      true,
+    );
+    expect(reversed.map((r) => r.label)).toEqual(['Março', 'Fevereiro', 'Janeiro']);
   });
 });

@@ -7,6 +7,7 @@ import {
   WorkbookSheet,
 } from '../../types/dashboard';
 import {
+  AGGREGATION_LABELS,
   aggregateValues,
   formatValue,
   groupAndAggregate,
@@ -363,9 +364,11 @@ export const EChartWidget: React.FC<Props> = ({
       valField,
       widget.aggregation,
       widget.secondaryValueField,
-      widget.secondaryAggregation,
+      widget.secondaryAggregation || 'avg',
       widget.sortBy,
       widget.topN,
+      widget.sortByField,
+      Boolean(widget.reverseOrder),
     );
 
     const labels = grouped.map((g) => g.label);
@@ -935,16 +938,49 @@ export const EChartWidget: React.FC<Props> = ({
       },
     ];
 
+    const useParetoRightAxis = !isHoriz && widget.analytics.showParetoLine;
+    const useComboRightAxis =
+      !isHoriz &&
+      !useParetoRightAxis &&
+      widget.type === 'combo' &&
+      Boolean(widget.secondaryValueField) &&
+      widget.secondaryYAxis !== false;
+
+    const secAgg = widget.secondaryAggregation || 'avg';
+    const secFormat = widget.secondaryNumberFormat || widget.numberFormat;
+    const secSeriesName = widget.secondaryValueField
+      ? `${widget.secondaryValueField} (${AGGREGATION_LABELS[secAgg] || secAgg})`
+      : '';
+    const secColor = widget.secondaryValueField
+      ? colorForKey(widget.secondaryValueField, 1)
+      : '#009fe3';
+
     if (widget.type === 'combo' && widget.secondaryValueField) {
-      const secColor = colorForKey(widget.secondaryValueField, 1);
       series.push({
-        name: widget.secondaryValueField,
+        name: secSeriesName,
         type: 'line',
-        smooth: true,
+        yAxisIndex: useComboRightAxis ? 1 : 0,
+        smooth: widget.style.smoothLine,
         symbolSize: 7,
         data: [...grouped.map((g) => g.secondaryValue ?? 0), ...Array(forecastPad).fill(null)],
-        lineStyle: { width: 2.5, color: secColor },
+        lineStyle: { width: 2.6, color: secColor },
         itemStyle: { color: secColor },
+        label: {
+          show: widget.style.showDataLabels,
+          position: 'top',
+          distance: 10,
+          color: secColor,
+          fontSize: 10,
+          fontWeight: 700,
+          backgroundColor: theme.mode === 'dark' ? 'rgba(9,13,22,0.75)' : 'rgba(255,255,255,0.85)',
+          padding: [1, 4],
+          borderRadius: 4,
+          formatter: (p: unknown) => {
+            const val = (p as { value: number }).value;
+            if (val === null || val === undefined) return '';
+            return formatDataLabel(val, secFormat);
+          },
+        },
       });
     }
 
@@ -1020,8 +1056,8 @@ export const EChartWidget: React.FC<Props> = ({
       }
     }
 
-    const useRightYAxis = !isHoriz && widget.analytics.showParetoLine;
-    if (useRightYAxis) {
+    const useRightYAxis = useParetoRightAxis || useComboRightAxis;
+    if (useParetoRightAxis) {
       const pareto = computeParetoCumulative(values);
       series.push({
         name: 'Acumulado Pareto (%)',
@@ -1045,6 +1081,11 @@ export const EChartWidget: React.FC<Props> = ({
       });
     }
 
+    const formatAxisTick = (v: number, fmt: DashboardWidget['numberFormat']) =>
+      fmt === 'percent' || fmt === 'integer'
+        ? formatValue(v, fmt)
+        : formatValue(v, 'compact');
+
     const yAxes: echarts.YAXisComponentOption[] = isHoriz
       ? [
           {
@@ -1060,18 +1101,28 @@ export const EChartWidget: React.FC<Props> = ({
             axisLabel: {
               color: mutedColor,
               fontSize: 11,
-              formatter: (v: number) => formatValue(v, 'compact'),
+              formatter: (v: number) => formatAxisTick(v, widget.numberFormat),
             },
             splitLine: { show: widget.style.showGridLines, lineStyle: { color: gridBorder } },
           },
         ];
 
-    if (useRightYAxis) {
+    if (useParetoRightAxis) {
       yAxes.push({
         type: 'value',
         min: 0,
         max: 100,
         axisLabel: { color: '#f59e0b', fontSize: 10, formatter: '{value}%' },
+        splitLine: { show: false },
+      });
+    } else if (useComboRightAxis) {
+      yAxes.push({
+        type: 'value',
+        axisLabel: {
+          color: secColor,
+          fontSize: 10,
+          formatter: (v: number) => formatAxisTick(v, secFormat),
+        },
         splitLine: { show: false },
       });
     }
@@ -1098,12 +1149,15 @@ export const EChartWidget: React.FC<Props> = ({
               value: number | null;
             }[]) {
               if (item.value === null || item.value === undefined) continue;
-              const isPctSeries = item.seriesName.includes('%');
-              const formatted = isPctSeries
+              const isParetoSeries = item.seriesName.includes('Pareto');
+              const isSecondarySeries = Boolean(secSeriesName) && item.seriesName === secSeriesName;
+              const formatted = isParetoSeries
                 ? `${item.value}%`
-                : formatValue(item.value, widget.numberFormat);
+                : isSecondarySeries
+                  ? formatValue(item.value, secFormat)
+                  : formatValue(item.value, widget.numberFormat);
               const share =
-                !isPctSeries && item.seriesName === valField
+                !isParetoSeries && !isSecondarySeries && item.seriesName === valField
                   ? ` <span style="opacity:0.7">(${((item.value / grandSum) * 100).toFixed(1)}%)</span>`
                   : '';
               lines.push(`${item.marker} ${item.seriesName}: <strong>${formatted}</strong>${share}`);
@@ -1115,7 +1169,7 @@ export const EChartWidget: React.FC<Props> = ({
         grid: {
           top: legendPos === 'top' && widget.style.showLegend ? 34 : 18,
           right: useRightYAxis
-            ? 48
+            ? 56
             : legendPos === 'right' && widget.style.showLegend
               ? 115
               : 18,

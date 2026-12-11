@@ -174,9 +174,19 @@ function remapWidgetToSheets(
     valueField: resolveColumnName(widget.valueField, targetSheet),
     secondaryValueField: resolveColumnName(widget.secondaryValueField, targetSheet),
     seriesField: resolveColumnName(widget.seriesField, targetSheet),
+    sortByField: resolveColumnName(widget.sortByField, targetSheet),
     matrixRowField: resolveColumnName(widget.matrixRowField, targetSheet),
+    matrixRowFields: widget.matrixRowFields
+      ? widget.matrixRowFields.map((c) => resolveColumnName(c, targetSheet) ?? c)
+      : undefined,
     matrixSubRowField: resolveColumnName(widget.matrixSubRowField, targetSheet),
     matrixColField: resolveColumnName(widget.matrixColField, targetSheet),
+    matrixValues: widget.matrixValues
+      ? widget.matrixValues.map((mv) => ({
+          ...mv,
+          field: resolveColumnName(mv.field, targetSheet) ?? mv.field,
+        }))
+      : undefined,
     slicerField: resolveColumnName(widget.slicerField, targetSheet),
     kpiSparklineField: resolveColumnName(widget.kpiSparklineField, targetSheet),
     tableDataBarColumn: resolveColumnName(widget.tableDataBarColumn, targetSheet),

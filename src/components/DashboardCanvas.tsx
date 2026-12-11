@@ -58,7 +58,7 @@ interface Props {
   onBringToFront: (id: string) => void;
   onChangeFilter: (widgetId: string, filter: ActiveFilter | null) => void;
   onCrossFilter: (cf: CrossFilter | null) => void;
-  onQuickAddWidget?: (type: WidgetType, preset?: 'dateRange') => void;
+  onQuickAddWidget?: (type: WidgetType, preset?: 'dateRange' | 'search') => void;
   onOpenDataSources?: () => void;
   onLoadDemoTemplate?: () => void;
   onPasteLayout?: () => void;

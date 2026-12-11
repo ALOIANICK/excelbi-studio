@@ -1,12 +1,17 @@
-import React, { useMemo, useState } from 'react';
-import { Calendar, FilterX, Search } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Calendar, FilterX, Search, X } from 'lucide-react';
 import {
   ActiveFilter,
   DashboardTheme,
   DashboardWidget,
   WorkbookSheet,
 } from '../../types/dashboard';
-import { formatValue, toIsoDateString, toNumeric } from '../../engine/dataProcessor';
+import {
+  formatValue,
+  normalizeSearchText,
+  toIsoDateString,
+  toNumeric,
+} from '../../engine/dataProcessor';
 
 interface Props {
   widget: DashboardWidget;
@@ -34,7 +39,15 @@ export const SlicerWidget: React.FC<Props> = ({
   const field = widget.slicerField || widget.categoryField || sheet?.columns[0]?.name || '';
   const mode = widget.slicerMode || 'buttons';
   const accent = widget.style.accentColor || theme.accentColor;
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(activeFilter?.searchQuery ?? '');
+
+  // Sincroniza quando o usuário limpa todos os filtros externamente
+  useEffect(() => {
+    if (mode === 'search' && !activeFilter?.searchQuery && !activeFilter?.values?.length && searchQuery) {
+      setSearchQuery('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeFilter?.searchQuery, activeFilter?.values, mode]);
 
   const uniqueValues = useMemo(() => {
     if (!sheet || !field) return [];
@@ -45,8 +58,8 @@ export const SlicerWidget: React.FC<Props> = ({
 
   const visibleValues = useMemo(() => {
     if (!searchQuery.trim()) return uniqueValues;
-    const q = searchQuery.toLowerCase();
-    return uniqueValues.filter((v) => v.toLowerCase().includes(q));
+    const needle = normalizeSearchText(searchQuery);
+    return uniqueValues.filter((v) => normalizeSearchText(v).includes(needle));
   }, [uniqueValues, searchQuery]);
 
   const numericBounds = useMemo(() => {
@@ -115,7 +128,107 @@ export const SlicerWidget: React.FC<Props> = ({
 
   return (
     <div className="flex h-full flex-col justify-center gap-1.5">
-      {mode === 'dateRange' ? (
+      {mode === 'search' ? (
+        <div className="flex h-full flex-col justify-center gap-1.5">
+          <div className="flex items-center gap-1.5">
+            <div
+              className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 transition"
+              style={{
+                borderColor:
+                  searchQuery.trim() || selectedValues.length > 0 ? accent : theme.surfaceBorder,
+                backgroundColor: theme.mode === 'dark' ? 'rgba(2,6,23,0.55)' : '#f8fafc',
+              }}
+            >
+              <Search className="h-3.5 w-3.5 shrink-0 opacity-60" style={{ color: accent }} />
+              <input
+                value={searchQuery}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setSearchQuery(val);
+                  if (!val.trim()) {
+                    onChangeFilter(null);
+                  } else {
+                    onChangeFilter({
+                      widgetId: widget.id,
+                      sheetName: sheet.name,
+                      field,
+                      searchQuery: val,
+                      global: widget.slicerGlobal !== false,
+                    });
+                  }
+                }}
+                placeholder={`Pesquisar ${field}...`}
+                className="w-full min-w-0 bg-transparent text-xs outline-none"
+                style={{ color: theme.textColor }}
+              />
+              {(searchQuery || selectedValues.length > 0) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    onChangeFilter(null);
+                  }}
+                  className="rounded p-0.5 opacity-70 hover:opacity-100"
+                  title="Limpar pesquisa"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            <span
+              className="shrink-0 rounded-md border px-1.5 py-1 text-[10px] font-semibold whitespace-nowrap"
+              style={{
+                borderColor: theme.surfaceBorder,
+                color: searchQuery.trim() ? accent : theme.mutedTextColor,
+              }}
+            >
+              {visibleValues.length}/{uniqueValues.length}
+            </span>
+          </div>
+
+          {/* Sugestões clicáveis que combinam com a pesquisa (ou itens selecionados) */}
+          {(searchQuery.trim() || selectedValues.length > 0) && (
+            <div className="flex max-h-16 flex-wrap items-center gap-1 overflow-auto">
+              {visibleValues.length === 0 ? (
+                <span className="text-[11px] opacity-60">Nenhum resultado para &ldquo;{searchQuery}&rdquo;</span>
+              ) : (
+                visibleValues.slice(0, 18).map((v) => {
+                  const isPicked = selectedValues.includes(v);
+                  return (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => {
+                        if (isPicked) {
+                          setSearchQuery('');
+                          onChangeFilter(null);
+                        } else {
+                          setSearchQuery(v);
+                          onChangeFilter({
+                            widgetId: widget.id,
+                            sheetName: sheet.name,
+                            field,
+                            values: [v],
+                            global: widget.slicerGlobal !== false,
+                          });
+                        }
+                      }}
+                      className="rounded-md border px-2 py-0.5 text-[10px] font-medium transition"
+                      style={{
+                        backgroundColor: isPicked ? accent : `${accent}16`,
+                        borderColor: isPicked ? accent : `${accent}44`,
+                        color: isPicked ? '#ffffff' : theme.textColor,
+                      }}
+                    >
+                      {v}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          )}
+        </div>
+      ) : mode === 'dateRange' ? (
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center gap-1.5">
             <div

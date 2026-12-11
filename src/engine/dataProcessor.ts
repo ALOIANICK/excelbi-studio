@@ -3,29 +3,51 @@ import {
   AggregationType,
   ColumnDataType,
   CrossFilter,
+  MatrixValueSpec,
   NumberFormatType,
   SheetColumn,
   WorkbookSheet,
 } from '../types/dashboard';
 import { computeDescriptiveStats } from './analyticsEngine';
 
+export const AGGREGATION_LABELS: Record<AggregationType, string> = {
+  sum: 'Soma',
+  avg: 'Média',
+  count: 'Contagem',
+  countDistinct: 'Distintos',
+  min: 'Mínimo',
+  max: 'Máximo',
+  median: 'Mediana',
+};
+
+export function normalizeSearchText(val: unknown): string {
+  return String(val ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
+}
+
 export function toNumeric(val: unknown): number {
   if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
   if (val === null || val === undefined || val === '') return 0;
-  const s = String(val)
+  const raw = String(val)
     .trim()
     .replace(/^R\$\s*/i, '')
+    .replace(/^US\$\s*/i, '')
     .replace(/\s+/g, '');
+  const isPercent = raw.endsWith('%');
+  const s = isPercent ? raw.slice(0, -1) : raw;
+  let n = NaN;
   if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) {
-    const n = Number(s.replace(/\./g, '').replace(',', '.'));
-    return Number.isFinite(n) ? n : 0;
+    n = Number(s.replace(/\./g, '').replace(',', '.'));
+  } else if (/^-?\d+,\d+$/.test(s)) {
+    n = Number(s.replace(',', '.'));
+  } else {
+    n = Number(s);
   }
-  if (/^-?\d+,\d+$/.test(s)) {
-    const n = Number(s.replace(',', '.'));
-    return Number.isFinite(n) ? n : 0;
-  }
-  const n = Number(s.replace('%', ''));
-  return Number.isFinite(n) ? (s.endsWith('%') ? n / 100 : n) : 0;
+  if (!Number.isFinite(n)) return 0;
+  return isPercent ? n / 100 : n;
 }
 
 export function inferSheetColumns(rows: Record<string, unknown>[]): SheetColumn[] {
@@ -135,6 +157,15 @@ export function applyFiltersToSheets(
           if (startDate && rowIso < startDate) return false;
           if (endDate && rowIso > endDate) return false;
         }
+        if (f.searchQuery && f.searchQuery.trim()) {
+          const needle = normalizeSearchText(f.searchQuery);
+          const fieldsToSearch =
+            f.searchFields && f.searchFields.length > 0 ? f.searchFields : [f.field];
+          const matched = fieldsToSearch.some((sf) =>
+            normalizeSearchText(row[sf]).includes(needle),
+          );
+          if (!matched) return false;
+        }
       }
       if (hasCross && crossFilter) {
         if (String(row[crossFilter.field] ?? '') !== crossFilter.value) return false;
@@ -189,6 +220,45 @@ export interface GroupedRow {
   count: number;
 }
 
+export function compareGroupRowsByField(
+  rowsA: Record<string, unknown>[],
+  rowsB: Record<string, unknown>[],
+  sortField: string,
+): number {
+  const valsA = rowsA.map((r) => r[sortField]).filter((v) => v !== null && v !== undefined && v !== '');
+  const valsB = rowsB.map((r) => r[sortField]).filter((v) => v !== null && v !== undefined && v !== '');
+  if (valsA.length === 0 && valsB.length === 0) return 0;
+  if (valsA.length === 0) return 1;
+  if (valsB.length === 0) return -1;
+
+  // 1. Datas (ISO ou DD/MM/YYYY ou serial Excel) -> ordena pela data mais antiga do grupo
+  const datesA = valsA.map(toIsoDateString).filter((d): d is string => Boolean(d)).sort();
+  const datesB = valsB.map(toIsoDateString).filter((d): d is string => Boolean(d)).sort();
+  if (datesA.length > 0 && datesB.length > 0 && datesA.length >= valsA.length * 0.6 && datesB.length >= valsB.length * 0.6) {
+    return datesA[0].localeCompare(datesB[0]);
+  }
+
+  // 2. Números (inclui % e R$) -> média do grupo (ex: Mes_Num 1 vs 2 funciona mesmo com contagens diferentes!)
+  const isNumLike = (v: unknown): boolean => {
+    if (typeof v === 'number') return Number.isFinite(v);
+    if (typeof v !== 'string') return false;
+    const cleaned = v.trim().replace(/^R\$\s*/i, '').replace(/^US\$\s*/i, '').replace(/%$/, '').replace(/\s+/g, '');
+    if (!cleaned) return false;
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(cleaned)) return true;
+    if (/^-?\d+,\d+$/.test(cleaned)) return true;
+    return Number.isFinite(Number(cleaned));
+  };
+
+  if (valsA.every(isNumLike) && valsB.every(isNumLike)) {
+    const avgA = valsA.reduce<number>((s, v) => s + toNumeric(v), 0) / valsA.length;
+    const avgB = valsB.reduce<number>((s, v) => s + toNumeric(v), 0) / valsB.length;
+    return avgA - avgB;
+  }
+
+  // 3. Texto com ordenação natural PT-BR
+  return String(valsA[0]).localeCompare(String(valsB[0]), 'pt-BR', { numeric: true });
+}
+
 export function groupAndAggregate(
   rows: Record<string, unknown>[],
   categoryField: string,
@@ -198,6 +268,8 @@ export function groupAndAggregate(
   secondaryAggregation: AggregationType = 'avg',
   sortBy: 'none' | 'value-desc' | 'value-asc' | 'label-asc' = 'none',
   topN?: number,
+  sortByField?: string,
+  reverseOrder = false,
 ): GroupedRow[] {
   const groups = new Map<string, Record<string, unknown>[]>();
   for (const row of rows) {
@@ -207,7 +279,7 @@ export function groupAndAggregate(
     else groups.set(key, [row]);
   }
 
-  let result: GroupedRow[] = [];
+  let result: (GroupedRow & { _rows: Record<string, unknown>[] })[] = [];
   for (const [label, groupRows] of groups.entries()) {
     const value = aggregateValues(
       groupRows.map((r) => r[valueField]),
@@ -219,17 +291,26 @@ export function groupAndAggregate(
           secondaryAggregation,
         )
       : undefined;
-    result.push({ label, value, secondaryValue, count: groupRows.length });
+    result.push({ label, value, secondaryValue, count: groupRows.length, _rows: groupRows });
   }
 
-  if (sortBy === 'value-desc') result.sort((a, b) => b.value - a.value);
-  else if (sortBy === 'value-asc') result.sort((a, b) => a.value - b.value);
-  else if (sortBy === 'label-asc') result.sort((a, b) => a.label.localeCompare(b.label, 'pt-BR'));
+  if (sortByField) {
+    result.sort((a, b) => compareGroupRowsByField(a._rows, b._rows, sortByField));
+  } else if (sortBy === 'value-desc') {
+    result.sort((a, b) => b.value - a.value);
+  } else if (sortBy === 'value-asc') {
+    result.sort((a, b) => a.value - b.value);
+  } else if (sortBy === 'label-asc') {
+    result.sort((a, b) => a.label.localeCompare(b.label, 'pt-BR', { numeric: true }));
+  }
 
   if (topN && topN > 0 && result.length > topN) {
     result = result.slice(0, topN);
   }
-  return result;
+  if (reverseOrder) {
+    result.reverse();
+  }
+  return result.map(({ _rows: _unused, ...rest }) => rest);
 }
 
 export interface MatrixPivotData {
@@ -315,6 +396,160 @@ export function buildMatrixPivot(
   };
 }
 
+export interface MatrixTreeNode {
+  id: string;
+  label: string;
+  field: string;
+  depth: number;
+  rowCount: number;
+  /** values[colKey][specIdx] */
+  values: Record<string, number[]>;
+  /** rowTotals[specIdx] */
+  rowTotals: number[];
+  children: MatrixTreeNode[];
+}
+
+export interface HierarchicalMatrixData {
+  rowFields: string[];
+  colHeaders: string[];
+  hasColPivot: boolean;
+  valueSpecs: MatrixValueSpec[];
+  nodes: MatrixTreeNode[];
+  /** colTotals[colKey][specIdx] */
+  colTotals: Record<string, number[]>;
+  /** grandTotals[specIdx] */
+  grandTotals: number[];
+  minBySpec: number[];
+  maxBySpec: number[];
+}
+
+export function buildHierarchicalMatrix(
+  rows: Record<string, unknown>[],
+  rowFields: string[],
+  colField: string | undefined,
+  valueSpecs: MatrixValueSpec[],
+  sortBy: 'none' | 'value-desc' | 'value-asc' | 'label-asc' = 'none',
+  sortByField?: string,
+  reverseOrder = false,
+): HierarchicalMatrixData {
+  const cleanRowFields = rowFields.filter(Boolean);
+  const specs: MatrixValueSpec[] =
+    valueSpecs.length > 0
+      ? valueSpecs
+      : [{ field: '', aggregation: 'sum', numberFormat: 'auto' }];
+
+  const hasColPivot = Boolean(colField);
+  const colHeaders = hasColPivot
+    ? Array.from(new Set(rows.map((r) => String(r[colField!] ?? '(Vazio)'))))
+    : ['__TOTAL__'];
+
+  const minBySpec = specs.map(() => Infinity);
+  const maxBySpec = specs.map(() => -Infinity);
+
+  const computeSpecsForRows = (subRows: Record<string, unknown>[]): number[] =>
+    specs.map((sp) =>
+      subRows.length === 0
+        ? 0
+        : aggregateValues(
+            subRows.map((r) => r[sp.field]),
+            sp.aggregation,
+          ),
+    );
+
+  const buildLevel = (
+    subRows: Record<string, unknown>[],
+    depth: number,
+    parentPath: string,
+  ): MatrixTreeNode[] => {
+    const field = cleanRowFields[depth];
+    if (!field) return [];
+
+    const groups = new Map<string, Record<string, unknown>[]>();
+    for (const r of subRows) {
+      const key = String(r[field] ?? '(Vazio)');
+      const arr = groups.get(key);
+      if (arr) arr.push(r);
+      else groups.set(key, [r]);
+    }
+
+    const nodes: MatrixTreeNode[] = [];
+    for (const [label, groupRows] of groups.entries()) {
+      const id = parentPath ? `${parentPath}|||${label}` : label;
+      const values: Record<string, number[]> = {};
+
+      for (const ch of colHeaders) {
+        const colRows = hasColPivot
+          ? groupRows.filter((r) => String(r[colField!] ?? '(Vazio)') === ch)
+          : groupRows;
+        const aggList = computeSpecsForRows(colRows);
+        values[ch] = aggList;
+        if (colRows.length > 0) {
+          aggList.forEach((v, idx) => {
+            if (v < minBySpec[idx]) minBySpec[idx] = v;
+            if (v > maxBySpec[idx]) maxBySpec[idx] = v;
+          });
+        }
+      }
+
+      const rowTotals = computeSpecsForRows(groupRows);
+      const children =
+        depth + 1 < cleanRowFields.length ? buildLevel(groupRows, depth + 1, id) : [];
+
+      nodes.push({
+        id,
+        label,
+        field,
+        depth,
+        rowCount: groupRows.length,
+        values,
+        rowTotals,
+        children,
+      });
+    }
+
+    if (sortByField) {
+      nodes.sort((a, b) =>
+        compareGroupRowsByField(groups.get(a.label) ?? [], groups.get(b.label) ?? [], sortByField),
+      );
+    } else if (sortBy === 'value-desc') {
+      nodes.sort((a, b) => (b.rowTotals[0] ?? 0) - (a.rowTotals[0] ?? 0));
+    } else if (sortBy === 'value-asc') {
+      nodes.sort((a, b) => (a.rowTotals[0] ?? 0) - (b.rowTotals[0] ?? 0));
+    } else if (sortBy === 'label-asc') {
+      nodes.sort((a, b) => a.label.localeCompare(b.label, 'pt-BR', { numeric: true }));
+    }
+    if (reverseOrder) {
+      nodes.reverse();
+    }
+
+    return nodes;
+  };
+
+  const nodes = cleanRowFields.length > 0 ? buildLevel(rows, 0, '') : [];
+
+  const colTotals: Record<string, number[]> = {};
+  for (const ch of colHeaders) {
+    const colRows = hasColPivot
+      ? rows.filter((r) => String(r[colField!] ?? '(Vazio)') === ch)
+      : rows;
+    colTotals[ch] = computeSpecsForRows(colRows);
+  }
+
+  const grandTotals = computeSpecsForRows(rows);
+
+  return {
+    rowFields: cleanRowFields,
+    colHeaders,
+    hasColPivot,
+    valueSpecs: specs,
+    nodes,
+    colTotals,
+    grandTotals,
+    minBySpec: minBySpec.map((v) => (Number.isFinite(v) ? v : 0)),
+    maxBySpec: maxBySpec.map((v) => (Number.isFinite(v) ? v : 0)),
+  };
+}
+
 export function formatValue(
   value: number | string | boolean | null | undefined,
   format: NumberFormatType = 'auto',
@@ -338,9 +573,12 @@ export function formatValue(
         maximumFractionDigits: Math.abs(value) >= 1000 ? 0 : 2,
       });
     case 'percent':
-      return (value * (Math.abs(value) <= 2 ? 100 : 1)).toLocaleString('pt-BR', {
-        maximumFractionDigits: 1,
-      }) + '%';
+      // No Excel e no Power BI, 935% é armazenado como 9.35 -> sempre multiplicar por 100!
+      return (
+        (value * 100).toLocaleString('pt-BR', {
+          maximumFractionDigits: 1,
+        }) + '%'
+      );
     case 'compact': {
       const abs = Math.abs(value);
       if (abs >= 1_000_000_000) return `${(value / 1_000_000_000).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}B`;

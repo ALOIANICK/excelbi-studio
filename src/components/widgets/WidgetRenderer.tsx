@@ -51,7 +51,9 @@ export const WidgetRenderer: React.FC<Props> = ({
           widget={widget}
           sheets={filteredSheets}
           theme={theme}
+          activeFilter={activeFilter}
           crossFilter={crossFilter}
+          onChangeFilter={onChangeFilter}
           onCrossFilter={onCrossFilter}
         />
       );
@@ -61,7 +63,9 @@ export const WidgetRenderer: React.FC<Props> = ({
           widget={widget}
           sheets={filteredSheets}
           theme={theme}
+          activeFilter={activeFilter}
           crossFilter={crossFilter}
+          onChangeFilter={onChangeFilter}
           onCrossFilter={onCrossFilter}
         />
       );

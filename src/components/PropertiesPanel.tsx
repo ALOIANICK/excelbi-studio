@@ -10,9 +10,11 @@ import {
   Palette,
   PanelRightClose,
   PanelRightOpen,
+  Plus,
   RotateCcw,
   Sliders,
   Sparkles,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import {
@@ -21,6 +23,7 @@ import {
   DashboardProject,
   DashboardWidget,
   DataLabelMode,
+  MatrixValueSpec,
   MenuStyle,
   NumberFormatType,
   RegressionType,
@@ -429,7 +432,13 @@ export const PropertiesPanel: React.FC<Props> = ({
                           badge: c.type,
                         }))}
                         onChange={(val) =>
-                          onUpdateWidget(selectedWidget.id, { slicerField: val })
+                          onUpdateWidget(selectedWidget.id, {
+                            slicerField: val,
+                            ...(selectedWidget.slicerMode === 'search' &&
+                            /^Pesquisar\s+/i.test(selectedWidget.title || '')
+                              ? { title: `Pesquisar ${val}` }
+                              : {}),
+                          })
                         }
                       />
                     </div>
@@ -439,6 +448,7 @@ export const PropertiesPanel: React.FC<Props> = ({
                         value={selectedWidget.slicerMode || 'buttons'}
                         searchable={false}
                         options={[
+                          { value: 'search', label: 'Pesquisa por Nome / Texto' },
                           { value: 'dateRange', label: 'Filtro de Data (De / Até + Trimestres)' },
                           { value: 'buttons', label: 'Botões / Chips Modernos' },
                           { value: 'dropdown', label: 'Lista Suspensa (Dropdown)' },
@@ -466,49 +476,288 @@ export const PropertiesPanel: React.FC<Props> = ({
                   </>
                 )}
 
-                {/* Matrix Fields */}
-                {selectedWidget.type === 'matrix' && currentSheet && (
-                  <>
-                    <div>
-                      <label className={labelClass}>Linhas da Matriz</label>
-                      <CustomSelect
-                        value={selectedWidget.matrixRowField || ''}
-                        options={currentSheet.columns.map((c) => ({
-                          value: c.name,
-                          label: c.name,
-                          badge: c.type,
-                        }))}
-                        onChange={(val) =>
-                          onUpdateWidget(selectedWidget.id, { matrixRowField: val })
-                        }
-                      />
-                    </div>
-                    <div>
-                      <label className={labelClass}>Colunas da Matriz (Pivô)</label>
-                      <CustomSelect
-                        value={selectedWidget.matrixColField || ''}
-                        options={[
-                          { value: '', label: '(Nenhuma — apenas totais)' },
-                          ...currentSheet.columns.map((c) => ({
-                            value: c.name,
-                            label: c.name,
-                            badge: c.type,
-                          })),
-                        ]}
-                        onChange={(val) =>
-                          onUpdateWidget(selectedWidget.id, {
-                            matrixColField: val || undefined,
-                          })
-                        }
-                      />
-                    </div>
-                  </>
-                )}
+                {/* Matrix Fields: Hierarquia de Linhas + Coluna Pivô + Múltiplos Valores com Agregação Individual */}
+                {selectedWidget.type === 'matrix' && currentSheet && (() => {
+                  const rowHierarchy: string[] =
+                    selectedWidget.matrixRowFields && selectedWidget.matrixRowFields.length > 0
+                      ? selectedWidget.matrixRowFields
+                      : [
+                          selectedWidget.matrixRowField ||
+                            selectedWidget.categoryField ||
+                            currentSheet.columns[0]?.name ||
+                            '',
+                        ].filter(Boolean);
 
-                {/* Standard Chart / KPI / Matrix Value Fields */}
-                {!['slicer', 'table'].includes(selectedWidget.type) && currentSheet && (
+                  const updateRowHierarchy = (next: string[]) => {
+                    onUpdateWidget(selectedWidget.id, {
+                      matrixRowFields: next,
+                      matrixRowField: next[0] || '',
+                      matrixSubRowField: next[1],
+                    });
+                  };
+
+                  const availableRowCols = currentSheet.columns.filter(
+                    (c) => !rowHierarchy.includes(c.name),
+                  );
+
+                  const valueSpecs: MatrixValueSpec[] =
+                    selectedWidget.matrixValues && selectedWidget.matrixValues.length > 0
+                      ? selectedWidget.matrixValues
+                      : [
+                          {
+                            field:
+                              selectedWidget.valueField ||
+                              currentSheet.columns.find((c) => c.type === 'number')?.name ||
+                              currentSheet.columns[0]?.name ||
+                              '',
+                            aggregation: selectedWidget.aggregation,
+                            numberFormat: selectedWidget.numberFormat,
+                          },
+                        ].filter((v) => Boolean(v.field));
+
+                  const updateValueSpecs = (next: MatrixValueSpec[]) => {
+                    onUpdateWidget(selectedWidget.id, {
+                      matrixValues: next,
+                      valueField: next[0]?.field || selectedWidget.valueField,
+                      aggregation: next[0]?.aggregation || selectedWidget.aggregation,
+                      numberFormat: next[0]?.numberFormat || selectedWidget.numberFormat,
+                    });
+                  };
+
+                  const aggOptions = [
+                    { value: 'sum', label: 'Soma' },
+                    { value: 'avg', label: 'Média' },
+                    { value: 'count', label: 'Contagem' },
+                    { value: 'countDistinct', label: 'Distintos' },
+                    { value: 'min', label: 'Mínimo' },
+                    { value: 'max', label: 'Máximo' },
+                    { value: 'median', label: 'Mediana' },
+                  ];
+
+                  const fmtOptions = [
+                    { value: 'auto', label: 'Automático' },
+                    { value: 'currency-brl', label: 'Moeda (R$)' },
+                    { value: 'currency-usd', label: 'Dólar (US$)' },
+                    { value: 'percent', label: 'Percentual (%)' },
+                    { value: 'compact', label: 'Compacto (K/M)' },
+                    { value: 'integer', label: 'Inteiro' },
+                    { value: 'decimal2', label: '2 Decimais' },
+                  ];
+
+                  return (
+                    <div className="space-y-3">
+                      {/* 1. Hierarquia de Linhas (Expandir / Recolher estilo Power BI) */}
+                      <div className="space-y-1.5 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[10px] font-bold tracking-wide text-sky-300 uppercase">
+                            Hierarquia de Linhas ({rowHierarchy.length})
+                          </label>
+                          <span className="text-[9px] text-slate-400">Expandir / Recolher</span>
+                        </div>
+
+                        <div className="space-y-1">
+                          {rowHierarchy.map((field, idx) => (
+                            <div
+                              key={`${field}-${idx}`}
+                              className="flex items-center gap-1 rounded-lg border border-slate-800 bg-slate-900/90 px-2 py-1"
+                            >
+                              <span className="w-4 shrink-0 text-[10px] font-bold text-sky-400">
+                                {idx + 1}.
+                              </span>
+                              <span className="min-w-0 flex-1 truncate text-[11px] font-medium text-slate-200">
+                                {field}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => {
+                                  const next = [...rowHierarchy];
+                                  [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                                  updateRowHierarchy(next);
+                                }}
+                                className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-25"
+                                title="Subir nível"
+                              >
+                                <ArrowUp className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === rowHierarchy.length - 1}
+                                onClick={() => {
+                                  const next = [...rowHierarchy];
+                                  [next[idx + 1], next[idx]] = [next[idx], next[idx + 1]];
+                                  updateRowHierarchy(next);
+                                }}
+                                className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-25"
+                                title="Descer nível"
+                              >
+                                <ArrowDown className="h-3 w-3" />
+                              </button>
+                              {rowHierarchy.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateRowHierarchy(rowHierarchy.filter((_, i) => i !== idx))
+                                  }
+                                  className="rounded p-0.5 text-rose-400 hover:bg-rose-500/20"
+                                  title="Remover nível"
+                                >
+                                  <Trash2 className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+
+                        {availableRowCols.length > 0 && (
+                          <div className="pt-1">
+                            <CustomSelect
+                              value=""
+                              placeholder="+ Adicionar subnível na hierarquia..."
+                              options={availableRowCols.map((c) => ({
+                                value: c.name,
+                                label: `+ ${c.name}`,
+                                badge: c.type,
+                              }))}
+                              onChange={(val) => {
+                                if (val) updateRowHierarchy([...rowHierarchy, val]);
+                              }}
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 2. Colunas Pivô (opcional) */}
+                      <div>
+                        <label className={labelClass}>Colunas da Matriz (Pivô opcional)</label>
+                        <CustomSelect
+                          value={selectedWidget.matrixColField || ''}
+                          options={[
+                            { value: '', label: '(Nenhuma — exibir métricas lado a lado)' },
+                            ...currentSheet.columns.map((c) => ({
+                              value: c.name,
+                              label: c.name,
+                              badge: c.type,
+                            })),
+                          ]}
+                          onChange={(val) =>
+                            onUpdateWidget(selectedWidget.id, {
+                              matrixColField: val || undefined,
+                            })
+                          }
+                        />
+                      </div>
+
+                      {/* 3. Valores / Métricas com Agregação e Formato Individuais */}
+                      <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/60 p-2.5">
+                        <div className="flex items-center justify-between">
+                          <label className="text-[10px] font-bold tracking-wide text-emerald-300 uppercase">
+                            Valores / Métricas ({valueSpecs.length})
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextCol =
+                                currentSheet.columns.find(
+                                  (c) =>
+                                    c.type === 'number' &&
+                                    !valueSpecs.some((vs) => vs.field === c.name),
+                                )?.name ??
+                                currentSheet.columns.find((c) => c.type === 'number')?.name ??
+                                currentSheet.columns[0]?.name;
+                              if (!nextCol) return;
+                              updateValueSpecs([
+                                ...valueSpecs,
+                                { field: nextCol, aggregation: 'avg', numberFormat: 'auto' },
+                              ]);
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                          >
+                            <Plus className="h-3 w-3" />
+                            Valor
+                          </button>
+                        </div>
+
+                        <div className="space-y-2">
+                          {valueSpecs.map((sp, idx) => (
+                            <div
+                              key={`${sp.field}-${idx}`}
+                              className="space-y-1.5 rounded-lg border border-slate-800 bg-slate-900/80 p-2"
+                            >
+                              <div className="flex items-center gap-1">
+                                <span className="text-[10px] font-bold text-emerald-400">
+                                  #{idx + 1}
+                                </span>
+                                <div className="min-w-0 flex-1">
+                                  <CustomSelect
+                                    value={sp.field}
+                                    options={currentSheet.columns.map((c) => ({
+                                      value: c.name,
+                                      label: c.name,
+                                      badge: c.type,
+                                    }))}
+                                    onChange={(val) => {
+                                      const next = valueSpecs.map((item, i) =>
+                                        i === idx ? { ...item, field: val } : item,
+                                      );
+                                      updateValueSpecs(next);
+                                    }}
+                                  />
+                                </div>
+                                {valueSpecs.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      updateValueSpecs(valueSpecs.filter((_, i) => i !== idx))
+                                    }
+                                    className="rounded p-1 text-rose-400 hover:bg-rose-500/20"
+                                    title="Remover métrica"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                  </button>
+                                )}
+                              </div>
+
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <CustomSelect
+                                  value={sp.aggregation}
+                                  searchable={false}
+                                  options={aggOptions}
+                                  onChange={(val) => {
+                                    const next = valueSpecs.map((item, i) =>
+                                      i === idx
+                                        ? { ...item, aggregation: val as AggregationType }
+                                        : item,
+                                    );
+                                    updateValueSpecs(next);
+                                  }}
+                                />
+                                <CustomSelect
+                                  value={sp.numberFormat || 'auto'}
+                                  searchable={false}
+                                  options={fmtOptions}
+                                  onChange={(val) => {
+                                    const next = valueSpecs.map((item, i) =>
+                                      i === idx
+                                        ? { ...item, numberFormat: val as NumberFormatType }
+                                        : item,
+                                    );
+                                    updateValueSpecs(next);
+                                  }}
+                                />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {/* Standard Chart / KPI Value Fields (Matrix usa editor multi-valores acima) */}
+                {!['slicer', 'table', 'matrix'].includes(selectedWidget.type) && currentSheet && (
                   <>
-                    {!['kpi', 'gauge', 'matrix'].includes(selectedWidget.type) && (
+                    {!['kpi', 'gauge'].includes(selectedWidget.type) && (
                       <div>
                         <label className={labelClass}>
                           {selectedWidget.type === 'scatter' ? 'Eixo X (Numérico)' : 'Eixo / Categoria'}
@@ -530,7 +779,11 @@ export const PropertiesPanel: React.FC<Props> = ({
                     {!(selectedWidget.type === 'kpi' && selectedWidget.useExcelFormula) && (
                       <div>
                         <label className={labelClass}>
-                          {selectedWidget.type === 'scatter' ? 'Eixo Y (Numérico)' : 'Valor / Métrica'}
+                          {selectedWidget.type === 'scatter'
+                            ? 'Eixo Y (Numérico)'
+                            : selectedWidget.type === 'combo'
+                              ? 'Barras — Valor Principal'
+                              : 'Valor / Métrica'}
                         </label>
                         <CustomSelect
                           value={selectedWidget.valueField || ''}
@@ -541,28 +794,6 @@ export const PropertiesPanel: React.FC<Props> = ({
                           }))}
                           onChange={(val) =>
                             onUpdateWidget(selectedWidget.id, { valueField: val })
-                          }
-                        />
-                      </div>
-                    )}
-
-                    {selectedWidget.type === 'combo' && (
-                      <div>
-                        <label className={labelClass}>Série Secundária (Linha)</label>
-                        <CustomSelect
-                          value={selectedWidget.secondaryValueField || ''}
-                          options={[
-                            { value: '', label: 'Nenhuma' },
-                            ...currentSheet.columns.map((c) => ({
-                              value: c.name,
-                              label: c.name,
-                              badge: c.type,
-                            })),
-                          ]}
-                          onChange={(val) =>
-                            onUpdateWidget(selectedWidget.id, {
-                              secondaryValueField: val || undefined,
-                            })
                           }
                         />
                       </div>
@@ -594,7 +825,9 @@ export const PropertiesPanel: React.FC<Props> = ({
 
                     <div className="grid grid-cols-2 gap-2">
                       <div>
-                        <label className={labelClass}>Agregação</label>
+                        <label className={labelClass}>
+                          {selectedWidget.type === 'combo' ? 'Agregação (Barras)' : 'Agregação'}
+                        </label>
                         <CustomSelect
                           value={selectedWidget.aggregation}
                           searchable={false}
@@ -616,7 +849,9 @@ export const PropertiesPanel: React.FC<Props> = ({
                       </div>
 
                       <div>
-                        <label className={labelClass}>Formato</label>
+                        <label className={labelClass}>
+                          {selectedWidget.type === 'combo' ? 'Formato (Barras)' : 'Formato'}
+                        </label>
                         <CustomSelect
                           value={selectedWidget.numberFormat}
                           searchable={false}
@@ -638,66 +873,232 @@ export const PropertiesPanel: React.FC<Props> = ({
                       </div>
                     </div>
 
-                    {!['kpi', 'gauge', 'scatter', 'matrix'].includes(selectedWidget.type) && (
-                      <div className="grid grid-cols-2 gap-2">
+                    {/* Bloco dedicado da Linha (Série Secundária) para Gráfico Combinado */}
+                    {selectedWidget.type === 'combo' && (
+                      <div className="space-y-2 rounded-lg border border-sky-500/30 bg-sky-950/20 p-2.5">
+                        <div className="text-[10px] font-bold tracking-wide text-sky-300 uppercase">
+                          Linha (Série Secundária)
+                        </div>
                         <div>
-                          <label className={labelClass}>Ordenação</label>
+                          <label className={labelClass}>Campo da Linha</label>
                           <CustomSelect
-                            value={selectedWidget.sortBy || 'none'}
-                            searchable={false}
+                            value={selectedWidget.secondaryValueField || ''}
                             options={[
-                              { value: 'none', label: 'Original' },
-                              { value: 'value-desc', label: 'Maior → Menor' },
-                              { value: 'value-asc', label: 'Menor → Maior' },
-                              { value: 'label-asc', label: 'A → Z' },
+                              { value: '', label: 'Nenhuma' },
+                              ...currentSheet.columns.map((c) => ({
+                                value: c.name,
+                                label: c.name,
+                                badge: c.type,
+                              })),
                             ]}
                             onChange={(val) =>
                               onUpdateWidget(selectedWidget.id, {
-                                sortBy: val as DashboardWidget['sortBy'],
+                                secondaryValueField: val || undefined,
                               })
                             }
                           />
                         </div>
+                        {selectedWidget.secondaryValueField && (
+                          <>
+                            <div className="grid grid-cols-2 gap-2">
+                              <div>
+                                <label className={labelClass}>Agregação (Linha)</label>
+                                <CustomSelect
+                                  value={selectedWidget.secondaryAggregation || 'avg'}
+                                  searchable={false}
+                                  options={[
+                                    { value: 'sum', label: 'Soma' },
+                                    { value: 'avg', label: 'Média' },
+                                    { value: 'count', label: 'Contagem' },
+                                    { value: 'countDistinct', label: 'Distintos' },
+                                    { value: 'min', label: 'Mínimo' },
+                                    { value: 'max', label: 'Máximo' },
+                                    { value: 'median', label: 'Mediana' },
+                                  ]}
+                                  onChange={(val) =>
+                                    onUpdateWidget(selectedWidget.id, {
+                                      secondaryAggregation: val as AggregationType,
+                                    })
+                                  }
+                                />
+                              </div>
+                              <div>
+                                <label className={labelClass}>Formato (Linha)</label>
+                                <CustomSelect
+                                  value={selectedWidget.secondaryNumberFormat || 'auto'}
+                                  searchable={false}
+                                  options={[
+                                    { value: 'auto', label: 'Automático' },
+                                    { value: 'currency-brl', label: 'Moeda (R$)' },
+                                    { value: 'currency-usd', label: 'Dólar (US$)' },
+                                    { value: 'percent', label: 'Percentual (%)' },
+                                    { value: 'compact', label: 'Compacto (K/M)' },
+                                    { value: 'integer', label: 'Inteiro' },
+                                    { value: 'decimal2', label: '2 Decimais' },
+                                  ]}
+                                  onChange={(val) =>
+                                    onUpdateWidget(selectedWidget.id, {
+                                      secondaryNumberFormat: val as NumberFormatType,
+                                    })
+                                  }
+                                />
+                              </div>
+                            </div>
+                            <label className="flex items-center justify-between text-xs text-slate-300">
+                              <span>Eixo Y independente (direita)</span>
+                              <input
+                                type="checkbox"
+                                checked={selectedWidget.secondaryYAxis !== false}
+                                onChange={(e) =>
+                                  onUpdateWidget(selectedWidget.id, {
+                                    secondaryYAxis: e.target.checked,
+                                  })
+                                }
+                                className="accent-sky-500"
+                              />
+                            </label>
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    {!['kpi', 'gauge', 'scatter'].includes(selectedWidget.type) && (
+                      <div className="space-y-2 rounded-lg border border-slate-800 bg-slate-950/40 p-2.5">
+                        <div className="grid grid-cols-2 gap-2">
+                          <div>
+                            <label className={labelClass}>Ordenação</label>
+                            <CustomSelect
+                              value={selectedWidget.sortBy || 'none'}
+                              searchable={false}
+                              options={[
+                                { value: 'none', label: 'Original' },
+                                { value: 'value-desc', label: 'Maior → Menor' },
+                                { value: 'value-asc', label: 'Menor → Maior' },
+                                { value: 'label-asc', label: 'A → Z' },
+                              ]}
+                              onChange={(val) =>
+                                onUpdateWidget(selectedWidget.id, {
+                                  sortBy: val as DashboardWidget['sortBy'],
+                                  sortByField: undefined,
+                                })
+                              }
+                            />
+                          </div>
+                          <div>
+                            <label className={labelClass}>Top N</label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={selectedWidget.topN || ''}
+                              onChange={(e) =>
+                                onUpdateWidget(selectedWidget.id, {
+                                  topN: e.target.value ? Number(e.target.value) : undefined,
+                                })
+                              }
+                              placeholder="Todos"
+                              className={inputClass}
+                            />
+                          </div>
+                        </div>
+
                         <div>
-                          <label className={labelClass}>Top N</label>
+                          <label className={labelClass}>
+                            Ordenar Eixo X por outra coluna (opcional)
+                          </label>
+                          <CustomSelect
+                            value={selectedWidget.sortByField || ''}
+                            options={[
+                              { value: '', label: '(Nenhuma — usar ordenação acima)' },
+                              ...currentSheet.columns.map((c) => ({
+                                value: c.name,
+                                label: c.name,
+                                badge: c.type,
+                              })),
+                            ]}
+                            onChange={(val) =>
+                              onUpdateWidget(selectedWidget.id, {
+                                sortByField: val || undefined,
+                              })
+                            }
+                          />
+                        </div>
+
+                        <label className="flex items-center justify-between text-xs text-slate-300">
+                          <span className="inline-flex items-center gap-1.5">
+                            <ArrowLeftRight className="h-3.5 w-3.5 text-sky-400" />
+                            Inverter ordem (Esq ↔ Dir)
+                          </span>
                           <input
-                            type="number"
-                            min={0}
-                            value={selectedWidget.topN || ''}
+                            type="checkbox"
+                            checked={Boolean(selectedWidget.reverseOrder)}
                             onChange={(e) =>
                               onUpdateWidget(selectedWidget.id, {
-                                topN: e.target.value ? Number(e.target.value) : undefined,
+                                reverseOrder: e.target.checked,
                               })
                             }
-                            placeholder="Todos"
-                            className={inputClass}
+                            className="accent-sky-500"
                           />
-                        </div>
+                        </label>
                       </div>
                     )}
                   </>
                 )}
 
                 {/* Matrix options */}
-                {selectedWidget.type === 'matrix' && (
+                {selectedWidget.type === 'matrix' && currentSheet && (
                   <div className="space-y-2 pt-1">
                     <div>
                       <label className={labelClass}>Ordenação das Linhas</label>
-                      <select
+                      <CustomSelect
                         value={selectedWidget.sortBy || 'none'}
-                        onChange={(e) =>
+                        searchable={false}
+                        options={[
+                          { value: 'none', label: 'Original' },
+                          { value: 'value-desc', label: 'Maior → Menor' },
+                          { value: 'value-asc', label: 'Menor → Maior' },
+                          { value: 'label-asc', label: 'Alfabética (A → Z)' },
+                        ]}
+                        onChange={(val) =>
                           onUpdateWidget(selectedWidget.id, {
-                            sortBy: e.target.value as DashboardWidget['sortBy'],
+                            sortBy: val as DashboardWidget['sortBy'],
+                            sortByField: undefined,
                           })
                         }
-                        className={selectClass}
-                      >
-                        <option value="none">Original</option>
-                        <option value="value-desc">Maior → Menor</option>
-                        <option value="value-asc">Menor → Maior</option>
-                        <option value="label-asc">Alfabética (A → Z)</option>
-                      </select>
+                      />
                     </div>
+                    <div>
+                      <label className={labelClass}>Ordenar por outra coluna (opcional)</label>
+                      <CustomSelect
+                        value={selectedWidget.sortByField || ''}
+                        options={[
+                          { value: '', label: '(Nenhuma — usar ordenação acima)' },
+                          ...currentSheet.columns.map((c) => ({
+                            value: c.name,
+                            label: c.name,
+                            badge: c.type,
+                          })),
+                        ]}
+                        onChange={(val) =>
+                          onUpdateWidget(selectedWidget.id, {
+                            sortByField: val || undefined,
+                          })
+                        }
+                      />
+                    </div>
+                    <label className="flex items-center justify-between text-xs text-slate-300">
+                      <span className="inline-flex items-center gap-1.5">
+                        <ArrowLeftRight className="h-3.5 w-3.5 text-sky-400" />
+                        Inverter ordem das linhas
+                      </span>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedWidget.reverseOrder)}
+                        onChange={(e) =>
+                          onUpdateWidget(selectedWidget.id, { reverseOrder: e.target.checked })
+                        }
+                        className="accent-sky-500"
+                      />
+                    </label>
                     <label className="flex items-center justify-between text-xs text-slate-300">
                       <span>Formatação Condicional (Heatmap)</span>
                       <input

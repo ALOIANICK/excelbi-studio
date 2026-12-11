@@ -1,18 +1,21 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Download, Search } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, Link2, Search, X } from 'lucide-react';
 import {
+  ActiveFilter,
   CrossFilter,
   DashboardTheme,
   DashboardWidget,
   WorkbookSheet,
 } from '../../types/dashboard';
-import { formatValue, toNumeric } from '../../engine/dataProcessor';
+import { formatValue, normalizeSearchText, toNumeric } from '../../engine/dataProcessor';
 
 interface Props {
   widget: DashboardWidget;
   sheets: WorkbookSheet[];
   theme: DashboardTheme;
+  activeFilter?: ActiveFilter;
   crossFilter?: CrossFilter | null;
+  onChangeFilter?: (filter: ActiveFilter | null) => void;
   onCrossFilter?: (cf: CrossFilter | null) => void;
 }
 
@@ -20,12 +23,23 @@ export const TableWidget: React.FC<Props> = ({
   widget,
   sheets,
   theme,
+  activeFilter,
   crossFilter,
+  onChangeFilter,
   onCrossFilter,
 }) => {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(activeFilter?.searchQuery ?? '');
+  const [syncWithDash, setSyncWithDash] = useState(true);
   const [sortCol, setSortCol] = useState<string | null>(widget.tableSortColumn || null);
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>(widget.tableSortDir || 'desc');
+
+  // Sincroniza quando o usuário limpa filtros na barra superior
+  useEffect(() => {
+    if (!activeFilter?.searchQuery && syncWithDash && search) {
+      setSearch('');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeFilter?.searchQuery]);
 
   // Sincroniza se o analista mudar a ordenação padrão no painel lateral
   useEffect(() => {
@@ -65,9 +79,9 @@ export const TableWidget: React.FC<Props> = ({
     if (!sheet) return [];
     let rows = sheet.rows;
     if (search.trim()) {
-      const q = search.toLowerCase();
+      const needle = normalizeSearchText(search);
       rows = rows.filter((r) =>
-        columns.some((c) => String(r[c] ?? '').toLowerCase().includes(q)),
+        columns.some((c) => normalizeSearchText(r[c]).includes(needle)),
       );
     }
     if (sortCol) {
@@ -83,6 +97,42 @@ export const TableWidget: React.FC<Props> = ({
     }
     return rows;
   }, [sheet, search, columns, sortCol, sortDir, numericCols]);
+
+  const handleSearchChange = (nextVal: string) => {
+    setSearch(nextVal);
+    if (syncWithDash && onChangeFilter && sheet) {
+      if (nextVal.trim()) {
+        onChangeFilter({
+          widgetId: widget.id,
+          sheetName: sheet.name,
+          field: columns[0] || sheet.columns[0]?.name || '',
+          searchQuery: nextVal,
+          searchFields: columns,
+          global: true,
+        });
+      } else {
+        onChangeFilter(null);
+      }
+    }
+  };
+
+  const toggleSyncWithDash = () => {
+    const nextSync = !syncWithDash;
+    setSyncWithDash(nextSync);
+    if (!onChangeFilter || !sheet) return;
+    if (nextSync && search.trim()) {
+      onChangeFilter({
+        widgetId: widget.id,
+        sheetName: sheet.name,
+        field: columns[0] || sheet.columns[0]?.name || '',
+        searchQuery: search,
+        searchFields: columns,
+        global: true,
+      });
+    } else if (!nextSync) {
+      onChangeFilter(null);
+    }
+  };
 
   const dataBarMax = useMemo(() => {
     if (!widget.tableDataBarColumn) return 1;
@@ -130,23 +180,53 @@ export const TableWidget: React.FC<Props> = ({
 
   return (
     <div className="flex h-full flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-1.5">
         <div
-          className="flex flex-1 items-center gap-1.5 rounded-lg border px-2.5 py-1"
+          className="flex min-w-0 flex-1 items-center gap-1.5 rounded-lg border px-2.5 py-1"
           style={{
-            borderColor: theme.surfaceBorder,
+            borderColor: search.trim() ? accent : theme.surfaceBorder,
             backgroundColor: theme.mode === 'dark' ? 'rgba(2,6,23,0.45)' : '#f8fafc',
           }}
         >
-          <Search className="h-3.5 w-3.5 opacity-50" />
+          <Search className="h-3.5 w-3.5 shrink-0 opacity-50" />
           <input
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => handleSearchChange(e.target.value)}
             placeholder="Pesquisar registros..."
-            className="w-full bg-transparent text-xs outline-none"
+            className="w-full min-w-0 bg-transparent text-xs outline-none"
             style={{ color: theme.textColor }}
           />
+          {search && (
+            <button
+              type="button"
+              onClick={() => handleSearchChange('')}
+              className="rounded p-0.5 opacity-70 hover:opacity-100"
+              title="Limpar pesquisa"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
         </div>
+        {onChangeFilter && (
+          <button
+            type="button"
+            onClick={toggleSyncWithDash}
+            title={
+              syncWithDash
+                ? 'Pesquisa sincronizada: filtra todos os gráficos do dashboard'
+                : 'Pesquisa local: filtra apenas esta tabela (clique para sincronizar)'
+            }
+            className="flex shrink-0 items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition"
+            style={{
+              borderColor: syncWithDash ? accent : theme.surfaceBorder,
+              backgroundColor: syncWithDash ? `${accent}22` : 'transparent',
+              color: syncWithDash ? accent : theme.mutedTextColor,
+            }}
+          >
+            <Link2 className="h-3 w-3" />
+            <span className="hidden sm:inline">Filtrar dash</span>
+          </button>
+        )}
         <span className="text-[11px] opacity-65 whitespace-nowrap" style={{ color: theme.mutedTextColor }}>
           {filteredRows.length} linhas
         </span>

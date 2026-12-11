@@ -12,29 +12,40 @@ function toNumber(v: unknown): number {
   if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
   if (typeof v === 'boolean') return v ? 1 : 0;
   if (v === null || v === undefined || v === '') return 0;
-  const str = String(v)
+  const raw = String(v)
     .trim()
     .replace(/^R\$\s*/i, '')
+    .replace(/^US\$\s*/i, '')
     .replace(/\s+/g, '');
-  // Handle PT-BR numeric formatting like 1.234,56
+  const isPercent = raw.endsWith('%');
+  const str = isPercent ? raw.slice(0, -1) : raw;
+  let n = NaN;
+  // Handle PT-BR numeric formatting like 1.234,56 or 935,5%
   if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(str)) {
-    const n = Number(str.replace(/\./g, '').replace(',', '.'));
-    return Number.isFinite(n) ? n : 0;
+    n = Number(str.replace(/\./g, '').replace(',', '.'));
+  } else if (/^-?\d+,\d+$/.test(str)) {
+    n = Number(str.replace(',', '.'));
+  } else {
+    n = Number(str);
   }
-  if (/^-?\d+,\d+$/.test(str)) {
-    const n = Number(str.replace(',', '.'));
-    return Number.isFinite(n) ? n : 0;
-  }
-  const n = Number(str.replace('%', ''));
-  return Number.isFinite(n) ? (str.endsWith('%') ? n / 100 : n) : 0;
+  if (!Number.isFinite(n)) return 0;
+  return isPercent ? n / 100 : n;
 }
 
 function isNumericValue(v: unknown): boolean {
   if (typeof v === 'number') return Number.isFinite(v);
   if (typeof v !== 'string') return false;
-  const s = v.trim();
-  if (!s) return false;
-  return Number.isFinite(Number(s.replace(',', '.')));
+  const raw = v
+    .trim()
+    .replace(/^R\$\s*/i, '')
+    .replace(/^US\$\s*/i, '')
+    .replace(/\s+/g, '');
+  if (!raw) return false;
+  const str = raw.endsWith('%') ? raw.slice(0, -1) : raw;
+  if (!str) return false;
+  if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(str)) return true;
+  if (/^-?\d+,\d+$/.test(str)) return true;
+  return Number.isFinite(Number(str));
 }
 
 function flattenNumbers(args: EvalValue[]): number[] {
@@ -109,10 +120,14 @@ interface Token {
   value: string;
 }
 
-function tokenize(expr: string): Token[] {
+function tokenize(expr: string, sheetNames: string[] = []): Token[] {
   const tokens: Token[] = [];
   let i = 0;
   const len = expr.length;
+  // Sort longest sheet names first so "Base Vendas 2026[Col]" matches before "Base[Col]"
+  const sortedSheets = [...sheetNames]
+    .filter((n) => /[^A-Za-zÀ-ÿ0-9_.]/.test(n))
+    .sort((a, b) => b.length - a.length);
 
   while (i < len) {
     const ch = expr[i];
@@ -120,6 +135,31 @@ function tokenize(expr: string): Token[] {
       i++;
       continue;
     }
+
+    // Unquoted sheet name with spaces/hyphens directly before [Column] or !Range
+    let matchedSpecialSheet = false;
+    for (const sn of sortedSheets) {
+      if (expr.slice(i, i + sn.length).toLowerCase() === sn.toLowerCase()) {
+        const after = expr[i + sn.length];
+        if (after === '[') {
+          let ref = `'${sn}'[`;
+          i += sn.length + 1;
+          while (i < len && expr[i] !== ']') ref += expr[i++];
+          if (i < len) ref += expr[i++];
+          tokens.push({ type: 'ref', value: ref });
+          matchedSpecialSheet = true;
+          break;
+        } else if (after === '!') {
+          let ref = `'${sn}'!`;
+          i += sn.length + 1;
+          while (i < len && /[A-Za-zÀ-ÿ0-9_$:]/.test(expr[i])) ref += expr[i++];
+          tokens.push({ type: 'ref', value: ref });
+          matchedSpecialSheet = true;
+          break;
+        }
+      }
+    }
+    if (matchedSpecialSheet) continue;
 
     // Strings "..."
     if (ch === '"') {
@@ -312,7 +352,10 @@ export function evaluateExcelFormula(
     return sheet.rows.map((r) => r[colName]);
   }
 
-  const tokens = tokenize(expr);
+  const tokens = tokenize(
+    expr,
+    sheets.map((s) => s.name),
+  );
   let pos = 0;
 
   const peek = () => tokens[pos];
@@ -448,15 +491,69 @@ export function evaluateExcelFormula(
       }
 
       case 'MAXIMO':
+      case 'MAXIMOA':
       case 'MAX': {
         const nums = flattenNumbers(args);
         return nums.length ? Math.max(...nums) : 0;
       }
 
       case 'MINIMO':
+      case 'MINIMOA':
       case 'MIN': {
         const nums = flattenNumbers(args);
         return nums.length ? Math.min(...nums) : 0;
+      }
+
+      case 'MAXIMOSES':
+      case 'MAXSES':
+      case 'MAXIFS': {
+        const valRange = Array.isArray(args[0]) ? args[0] : [args[0]];
+        const matched: number[] = [];
+        for (let i = 0; i < valRange.length; i++) {
+          let ok = true;
+          for (let p = 1; p + 1 < args.length; p += 2) {
+            const cRange = Array.isArray(args[p]) ? (args[p] as unknown[]) : [args[p]];
+            if (!matchesCriteria(cRange[i], args[p + 1])) {
+              ok = false;
+              break;
+            }
+          }
+          if (ok && isNumericValue(valRange[i])) matched.push(toNumber(valRange[i]));
+        }
+        return matched.length ? Math.max(...matched) : 0;
+      }
+
+      case 'MINIMOSES':
+      case 'MINSES':
+      case 'MINIFS': {
+        const valRange = Array.isArray(args[0]) ? args[0] : [args[0]];
+        const matched: number[] = [];
+        for (let i = 0; i < valRange.length; i++) {
+          let ok = true;
+          for (let p = 1; p + 1 < args.length; p += 2) {
+            const cRange = Array.isArray(args[p]) ? (args[p] as unknown[]) : [args[p]];
+            if (!matchesCriteria(cRange[i], args[p + 1])) {
+              ok = false;
+              break;
+            }
+          }
+          if (ok && isNumericValue(valRange[i])) matched.push(toNumber(valRange[i]));
+        }
+        return matched.length ? Math.min(...matched) : 0;
+      }
+
+      case 'MAIOR':
+      case 'LARGE': {
+        const nums = flattenNumbers([args[0]]).sort((a, b) => b - a);
+        const k = Math.max(1, Math.round(toNumber(args[1] ?? 1)));
+        return nums[k - 1] ?? 0;
+      }
+
+      case 'MENOR':
+      case 'SMALL': {
+        const nums = flattenNumbers([args[0]]).sort((a, b) => a - b);
+        const k = Math.max(1, Math.round(toNumber(args[1] ?? 1)));
+        return nums[k - 1] ?? 0;
       }
 
       case 'MED':
@@ -772,6 +869,8 @@ export const EXCEL_FORMULA_EXAMPLES = [
   { label: 'Soma condicional', formula: '=SOMASES(Vendas[Receita]; Vendas[Regiao]; "Sudeste")' },
   { label: 'Margem %', formula: '=SOMA(Vendas[Lucro]) / SOMA(Vendas[Receita])' },
   { label: 'Ticket médio', formula: '=MÉDIA(Vendas[Receita])' },
+  { label: 'Valor Máximo', formula: '=MÁXIMO(Vendas[Receita])' },
+  { label: 'Valor Mínimo', formula: '=MÍNIMO(Vendas[Receita])' },
   { label: 'Contagem distinta', formula: '=CONT.DISTINTOS(Vendas[Cliente])' },
   { label: 'Correlação R²', formula: '=RQUAD(Vendas[Receita]; Vendas[Investimento_Mkt])' },
   { label: 'Status Meta (SE)', formula: '=SE(SOMA(Vendas[Receita]) > 500000; "Meta Batida"; "Atenção")' },

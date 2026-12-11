@@ -82,7 +82,14 @@ export interface AnalyticsConfig {
   showParetoLine: boolean;
 }
 
-export type SlicerDisplayMode = 'list' | 'dropdown' | 'buttons' | 'range' | 'dateRange';
+export type SlicerDisplayMode = 'list' | 'dropdown' | 'buttons' | 'range' | 'dateRange' | 'search';
+
+export interface MatrixValueSpec {
+  field: string;
+  aggregation: AggregationType;
+  numberFormat?: NumberFormatType;
+  label?: string;
+}
 
 export type DataLabelMode =
   | 'value'
@@ -134,8 +141,12 @@ export interface DashboardWidget {
   seriesField?: string;         // Quebra por legenda / séries agrupadas
   aggregation: AggregationType;
   secondaryAggregation?: AggregationType;
+  secondaryNumberFormat?: NumberFormatType;
+  secondaryYAxis?: boolean;
   numberFormat: NumberFormatType;
   sortBy?: 'none' | 'value-desc' | 'value-asc' | 'label-asc';
+  sortByField?: string;
+  reverseOrder?: boolean;
   topN?: number;
 
   // KPI com fórmula estilo Excel
@@ -152,10 +163,12 @@ export interface DashboardWidget {
   kpiIcon?: string;             // 'none' para não exibir ícone
   kpiSparklineField?: string;
 
-  // Matriz (Pivot Table estilo Power BI)
+  // Matriz (Pivot Table estilo Power BI com hierarquia expansível e múltiplos valores)
   matrixRowField?: string;
+  matrixRowFields?: string[];
   matrixSubRowField?: string;
   matrixColField?: string;
+  matrixValues?: MatrixValueSpec[];
   matrixShowHeatmap?: boolean;
   matrixShowTotals?: boolean;
   matrixShowPercent?: boolean;
@@ -269,6 +282,8 @@ export interface ActiveFilter {
   values?: string[];
   range?: [number, number];
   dateRange?: [string, string];
+  searchQuery?: string;
+  searchFields?: string[];
   global: boolean;
 }
 

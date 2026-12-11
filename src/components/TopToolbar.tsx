@@ -25,6 +25,7 @@ import {
   Plus,
   RefreshCw,
   ScatterChart,
+  Search,
   ShieldCheck,
   Sparkles,
   Table2,
@@ -51,7 +52,7 @@ interface Props {
   onToggleEditMode: () => void;
   onToggleFullscreen: () => void;
   onResetToStarter: () => void;
-  onAddWidget: (type: WidgetType, preset?: 'dateRange') => void;
+  onAddWidget: (type: WidgetType, preset?: 'dateRange' | 'search') => void;
   onOpenDataSources: () => void;
   onOpenSecurity: () => void;
   onOpenExport: () => void;
@@ -62,23 +63,24 @@ interface Props {
 
 const VISUAL_CATALOG: {
   type: WidgetType;
-  preset?: 'dateRange';
+  preset?: 'dateRange' | 'search';
   label: string;
   desc: string;
   icon: React.FC<{ className?: string }>;
 }[] = [
   { type: 'kpi', label: 'Card KPI', desc: 'Soma ou fórmula Excel', icon: Sparkles },
+  { type: 'slicer', preset: 'search', label: 'Filtro de Pesquisa', desc: 'Buscar por nome / texto', icon: Search },
   { type: 'slicer', preset: 'dateRange', label: 'Filtro de Data', desc: 'De / Até + Trimestres', icon: Calendar },
   { type: 'slicer', label: 'Filtro (Slicer)', desc: 'Botões, lista ou slider', icon: Filter },
   { type: 'bar', label: 'Colunas', desc: 'Comparação vertical', icon: BarChart3 },
   { type: 'horizontalBar', label: 'Barras', desc: 'Ranking horizontal', icon: BarChart2 },
   { type: 'line', label: 'Linha', desc: 'Série temporal + regressão', icon: LineChart },
   { type: 'area', label: 'Área', desc: 'Tendência + previsão', icon: Activity },
-  { type: 'combo', label: 'Combinado', desc: 'Coluna + Linha meta', icon: BarChart3 },
+  { type: 'combo', label: 'Combinado', desc: 'Barra + Linha (2 métricas)', icon: BarChart3 },
   { type: 'donut', label: 'Rosca', desc: 'Participação %', icon: PieChart },
   { type: 'pie', label: 'Pizza', desc: 'Distribuição clássica', icon: PieChart },
   { type: 'scatter', label: 'Dispersão', desc: 'Correlação & Regressão', icon: ScatterChart },
-  { type: 'matrix', label: 'Matriz (Pivot)', desc: 'Linhas × Colunas + Heatmap', icon: Grid },
+  { type: 'matrix', label: 'Matriz (Pivot)', desc: 'Hierarquia + Múltiplos valores', icon: Grid },
   { type: 'table', label: 'Tabela', desc: 'Pesquisa + Barra de dados', icon: Table2 },
   { type: 'gauge', label: 'Velocímetro', desc: 'Atingimento de meta', icon: Gauge },
   { type: 'funnel', label: 'Funil', desc: 'Etapas / Conversão', icon: BarChart2 },

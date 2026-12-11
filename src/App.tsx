@@ -542,7 +542,7 @@ export default function App() {
   );
 
   const handleAddWidget = useCallback(
-    (type: WidgetType, preset?: 'dateRange') => {
+    (type: WidgetType, preset?: 'dateRange' | 'search') => {
       const defaultSheet = integratedSheets[0] ?? project.sheets[0];
       const strCol =
         defaultSheet?.columns.find((c) => c.type === 'string')?.name ??
@@ -578,7 +578,9 @@ export default function App() {
         slicer:
           preset === 'dateRange'
             ? { w: 410, h: 96, title: 'Filtro de Período (Data)' }
-            : { w: 440, h: 88, title: 'Filtro Interativo' },
+            : preset === 'search'
+              ? { w: 380, h: 108, title: strCol ? `Pesquisar ${strCol}` : 'Filtro de Pesquisa' }
+              : { w: 440, h: 88, title: 'Filtro Interativo' },
         text: { w: 480, h: 72, title: 'Título Executivo' },
       };
 
@@ -599,25 +601,32 @@ export default function App() {
         secondaryValueField: type === 'combo' ? secCol : undefined,
         aggregation: 'sum',
         secondaryAggregation: 'avg',
+        secondaryNumberFormat: 'auto',
+        secondaryYAxis: type === 'combo' ? true : undefined,
         numberFormat: 'auto',
         sortBy: type === 'bar' || type === 'horizontalBar' ? 'value-desc' : 'none',
         useExcelFormula: false,
         excelFormula:
           type === 'kpi' && defaultSheet && valCol
-            ? `=SOMA(${defaultSheet.name}[${valCol}])`
+            ? `=SOMA(${/[^A-Za-zÀ-ÿ0-9_.]/.test(defaultSheet.name) ? `'${defaultSheet.name}'` : defaultSheet.name}[${valCol}])`
             : undefined,
         kpiTargetMode: 'none',
         kpiIcon: 'TrendingUp',
         matrixRowField: strCol,
+        matrixRowFields: strCol ? [strCol] : undefined,
         matrixColField:
           defaultSheet?.columns.find((c) => c.type === 'string' && c.name !== strCol)?.name,
+        matrixValues: valCol
+          ? [{ field: valCol, aggregation: 'sum', numberFormat: 'auto' }]
+          : undefined,
         matrixShowHeatmap: true,
         matrixShowTotals: true,
         tableColumns: defaultSheet?.columns.slice(0, 6).map((c) => c.name),
         tableShowTotals: true,
         tableDataBarColumn: valCol,
         slicerField: preset === 'dateRange' ? dateCol : strCol,
-        slicerMode: preset === 'dateRange' ? 'dateRange' : 'buttons',
+        slicerMode:
+          preset === 'dateRange' ? 'dateRange' : preset === 'search' ? 'search' : 'buttons',
         slicerGlobal: true,
         textContent:
           type === 'text'

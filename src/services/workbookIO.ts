@@ -303,9 +303,12 @@ export function stripUnusedColumnsForDashOnly(project: DashboardProject): Workbo
           w.valueField,
           w.secondaryValueField,
           w.seriesField,
+          w.sortByField,
           w.matrixRowField,
           w.matrixSubRowField,
+          ...(w.matrixRowFields ?? []),
           w.matrixColField,
+          ...(w.matrixValues?.map((v) => v.field) ?? []),
           w.slicerField,
           w.kpiSparklineField,
           w.tableDataBarColumn,
@@ -321,14 +324,16 @@ export function stripUnusedColumnsForDashOnly(project: DashboardProject): Workbo
       if (w.analytics?.targetField) {
         ensureSet(w.analytics.targetSheet || w.sheetName)?.add(w.analytics.targetField);
       }
-      // Also parse Sheet[Column] references inside Excel formulas and dynamic text widgets
+      // Also parse Sheet[Column] and 'Sheet Name'[Column] references inside Excel formulas and dynamic text widgets
       const formulas = [w.excelFormula, w.comparisonFormula, w.textContent].filter(
         Boolean,
       ) as string[];
       for (const f of formulas) {
-        const matches = f.matchAll(/([A-Za-zÀ-ÿ0-9_]+)\[([^\]]+)\]/g);
+        const matches = f.matchAll(/'([^']+)'\[([^\]]+)\]|([A-Za-zÀ-ÿ0-9_]+)\[([^\]]+)\]/g);
         for (const m of matches) {
-          ensureSet(m[1])?.add(m[2]);
+          const sName = m[1] || m[3];
+          const cName = m[2] || m[4];
+          ensureSet(sName)?.add(cName);
         }
       }
     }
