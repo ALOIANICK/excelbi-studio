@@ -135,7 +135,7 @@ const bannerEl = document.getElementById('filterBanner');
 const bannerTxt = document.getElementById('filterBannerText');
 document.getElementById('clearFiltersBtn').onclick = function(){
   state.filters = [];
-  state.crossFilter = null;
+  state.crossFilters = [];
   renderDashboard();
 };
 
@@ -145,12 +145,44 @@ const state = {
   bg: null,
   activePageId: null,
   filters: [],
-  crossFilter: null,
+  crossFilters: [],
+  multiKeyHeld: false,
   charts: [],
   tableUi: {},
   matrixUi: {},
   slicerSearch: {}
 };
+
+window.addEventListener('keydown', e=>{ if(e.shiftKey||e.ctrlKey||e.metaKey) state.multiKeyHeld = true; });
+window.addEventListener('keyup', e=>{ state.multiKeyHeld = Boolean(e.shiftKey||e.ctrlKey||e.metaKey); });
+window.addEventListener('blur', ()=>{ state.multiKeyHeld = false; });
+
+function toggleCrossFilterState(sourceWidgetId, sheetName, field, value, additive){
+  if(!additive){
+    if(state.crossFilters.length===1 && state.crossFilters[0].sourceWidgetId===sourceWidgetId && state.crossFilters[0].sheetName===sheetName && state.crossFilters[0].field===field && state.crossFilters[0].values.length===1 && state.crossFilters[0].values[0]===value){
+      state.crossFilters = [];
+    } else {
+      state.crossFilters = [{sourceWidgetId, sheetName, field, values:[value]}];
+    }
+    return;
+  }
+  const idx = state.crossFilters.findIndex(cf=>cf.sourceWidgetId===sourceWidgetId && cf.sheetName===sheetName && cf.field===field);
+  if(idx === -1){
+    state.crossFilters = [...state.crossFilters, {sourceWidgetId, sheetName, field, values:[value]}];
+    return;
+  }
+  const ex = state.crossFilters[idx];
+  const nv = ex.values.includes(value) ? ex.values.filter(v=>v!==value) : [...ex.values, value];
+  if(!nv.length) state.crossFilters = state.crossFilters.filter((_,i)=>i!==idx);
+  else state.crossFilters = state.crossFilters.map((cf,i)=>i===idx?{...cf,values:nv}:cf);
+}
+
+function getCrossSelectedSet(sheetName, field){
+  const s = new Set();
+  if(!sheetName || !field) return s;
+  state.crossFilters.forEach(cf=>{ if(cf.sheetName===sheetName && cf.field===field) cf.values.forEach(v=>s.add(v)); });
+  return s;
+}
 
 const AGG_LABELS = {sum:'Soma',avg:'Média',count:'Contagem',countDistinct:'Distintos',min:'Mínimo',max:'Máximo',median:'Mediana'};
 
@@ -305,8 +337,10 @@ function getFilteredRows(sheetName, excludeWidgetId){
         if(!flds.some(sf => normTxt(row[sf]).includes(needle))) return false;
       }
     }
-    if(state.crossFilter && state.crossFilter.sheetName === sheet.name && state.crossFilter.sourceWidgetId !== excludeWidgetId){
-      if(String(row[state.crossFilter.field] ?? '') !== state.crossFilter.value) return false;
+    for(const cf of state.crossFilters){
+      if(cf.sheetName === sheet.name && cf.sourceWidgetId !== excludeWidgetId && cf.values.length){
+        if(!cf.values.includes(String(row[cf.field] ?? ''))) return false;
+      }
     }
     return true;
   });
@@ -843,13 +877,16 @@ function renderDashboard(){
   appEl.style.flexDirection = nav.style === 'topbar' ? 'column' : 'row';
   applyBg(appEl, pageBg);
 
-  // Filter / Cross-filter banner
-  const activeCount = state.filters.length + (state.crossFilter ? 1 : 0);
+  // Filter / Cross-filter banner (suporta múltiplos filtros combinados com Shift+Clique!)
+  const activeCount = state.filters.length + state.crossFilters.length;
   if(activeCount > 0){
     bannerEl.style.display = 'flex';
-    bannerTxt.textContent = state.crossFilter
-      ? 'Filtrando por '+state.crossFilter.field+': '+state.crossFilter.value+(state.filters.length ? ' (+'+state.filters.length+' filtro)' : '')
-      : activeCount + ' filtro(s) ativo(s)';
+    if(state.crossFilters.length > 0){
+      const summary = state.crossFilters.map(cf=>cf.field+': '+cf.values.join(', ')).join(' • ');
+      bannerTxt.textContent = 'Filtrando: ' + summary + (state.filters.length ? ' (+'+state.filters.length+' filtro)' : '') + '  (Shift+clique combina)';
+    } else {
+      bannerTxt.textContent = activeCount + ' filtro(s) ativo(s)';
+    }
   } else {
     bannerEl.style.display = 'none';
   }
@@ -966,11 +1003,12 @@ function renderDashboard(){
       const hdr = document.createElement('div');
       hdr.className = 'widget-hdr';
       hdr.innerHTML = '<div style="min-width:0"><div class="widget-title" style="color:'+(w.style.titleColor||theme.textColor)+'">'+escHtml(w.title||'')+'</div>'+(w.subtitle?'<div class="widget-sub" style="color:'+theme.mutedTextColor+'">'+escHtml(w.subtitle)+'</div>':'')+'</div>';
-      if(state.crossFilter && state.crossFilter.sourceWidgetId === w.id){
+      const wCross = state.crossFilters.filter(cf=>cf.sourceWidgetId === w.id);
+      if(wCross.length > 0){
         const clr = document.createElement('button');
-        clr.textContent = state.crossFilter.value + ' ×';
-        clr.style.cssText = 'border:1px solid rgba(0,159,227,.5);background:rgba(0,159,227,.2);color:#7dd3fc;border-radius:999px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0';
-        clr.onclick = ()=>{ state.crossFilter = null; renderDashboard(); };
+        clr.textContent = wCross.flatMap(cf=>cf.values).join(', ') + ' ×';
+        clr.style.cssText = 'max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border:1px solid rgba(0,159,227,.5);background:rgba(0,159,227,.2);color:#7dd3fc;border-radius:999px;padding:2px 8px;font-size:10px;font-weight:700;cursor:pointer;flex-shrink:0';
+        clr.onclick = ()=>{ state.crossFilters = state.crossFilters.filter(cf=>cf.sourceWidgetId!==w.id); renderDashboard(); };
         hdr.appendChild(clr);
       }
       card.appendChild(hdr);
@@ -1041,7 +1079,9 @@ function renderWidget(w, body){
         unf = agg(rawRows.map(r=>r[w.valueField]), w.aggregation);
       }
       const share = unf && unf > 0 ? ((numVal/unf)*100).toFixed(1).replace('.',',')+'% do total' : '';
-      const lbl = state.crossFilter && sheet && state.crossFilter.sheetName===sheet.name ? state.crossFilter.value : 'Filtrado';
+      const sCross = sheet ? state.crossFilters.filter(cf=>cf.sheetName===sheet.name) : [];
+      const allCrossVals = sCross.flatMap(cf=>cf.values);
+      const lbl = allCrossVals.length ? (allCrossVals.slice(0,3).join(' + ') + (allCrossVals.length>3?'…':'')) : 'Filtrado';
       filterHtml = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:10px;font-weight:700;margin-bottom:4px">'+
         '<span class="kpi-badge" style="background:'+accent+'25;color:'+accent+'">⚡ '+escHtml(lbl)+'</span>'+
         (share ? '<span style="color:'+theme.mutedTextColor+'">'+share+'</span>' : '')+'</div>';
@@ -1444,12 +1484,13 @@ function renderWidget(w, body){
     flat.forEach(node=>{
       const tr = document.createElement('tr');
       const isExp = Boolean(mui.search.trim() || mui.expanded[node.id]);
-      const isSel = state.crossFilter && state.crossFilter.field === node.field && state.crossFilter.value === node.label;
+      const isSel = getCrossSelectedSet(sheet.name, node.field).has(node.label);
       tr.style.cursor = 'pointer';
+      tr.title = 'Clique para filtrar • Shift+clique para combinar';
       if(isSel) tr.style.background = accent + '26';
-      tr.onclick = ()=>{
-        if(isSel) state.crossFilter = null;
-        else state.crossFilter = {sourceWidgetId:w.id, sheetName:sheet.name, field:node.field, value:node.label};
+      tr.onclick = ev=>{
+        const add = Boolean(ev && (ev.shiftKey||ev.ctrlKey||ev.metaKey) || state.multiKeyHeld);
+        toggleCrossFilterState(w.id, sheet.name, node.field, node.label, add);
         renderDashboard();
       };
       const firstTd = document.createElement('td');
@@ -1606,13 +1647,14 @@ function renderWidget(w, body){
           const td = document.createElement('td');
           const isN = numCols.has(c);
           const sVal = String(r[c] ?? '');
-          const isSel = !isN && state.crossFilter && state.crossFilter.field === c && state.crossFilter.value === sVal;
+          const isSel = !isN && getCrossSelectedSet(sheet.name, c).has(sVal);
           td.className = isN ? 'num' : '';
           td.style.cssText = 'position:relative;border-bottom:1px solid '+theme.surfaceBorder+';'+(isSel?'background:'+accent+'24;color:'+accent+';font-weight:700;':'')+(!isN?'cursor:pointer;':'');
           if(!isN && sVal){
-            td.onclick = ()=>{
-              if(state.crossFilter && state.crossFilter.sourceWidgetId===w.id && state.crossFilter.field===c && state.crossFilter.value===sVal) state.crossFilter = null;
-              else state.crossFilter = {sourceWidgetId:w.id, sheetName:sheet.name, field:c, value:sVal};
+            td.title = 'Clique para filtrar • Shift+clique para combinar';
+            td.onclick = ev=>{
+              const add = Boolean(ev && (ev.shiftKey||ev.ctrlKey||ev.metaKey) || state.multiKeyHeld);
+              toggleCrossFilterState(w.id, sheet.name, c, sVal, add);
               renderDashboard();
             };
           }
@@ -1786,6 +1828,8 @@ function renderWidget(w, body){
   const labels = entries.map(e=>e.label);
   const values = entries.map(e=>e.value);
   const grandSum = values.reduce((s,v)=>s+Math.max(0,v),0) || 1;
+  const selCrossSet = getCrossSelectedSet(sheet.name, resolvedCatField);
+  const hasCrossCat = selCrossSet.size > 0;
 
   if(w.type === 'pie' || w.type === 'donut'){
     const lMode = w.style.dataLabelMode || 'value-percent';
@@ -1817,9 +1861,9 @@ function renderWidget(w, body){
         },
         labelLine:{show:Boolean(w.style.showDataLabels && lPos==='outside'),length:10,length2:10,smooth:0.2},
         data:entries.map((e,i)=>{
-          const isSel = state.crossFilter && state.crossFilter.field===resolvedCatField && state.crossFilter.value===e.label;
-          const isDim = state.crossFilter && state.crossFilter.field===resolvedCatField && state.crossFilter.value!==e.label;
-          return {name:e.label,value:e.value,selected:Boolean(isSel),itemStyle:{color:cFor(e.label,i),opacity:isDim?0.3:1}};
+          const isSel = hasCrossCat && selCrossSet.has(e.label);
+          const isDim = hasCrossCat && !selCrossSet.has(e.label);
+          return {name:e.label,value:e.value,selected:isSel,itemStyle:{color:cFor(e.label,i),opacity:isDim?0.3:1}};
         })
       }]
     });
@@ -1828,7 +1872,7 @@ function renderWidget(w, body){
       color:palette,
       tooltip:{...tooltipStyle,trigger:'item',formatter:p=>'<b>'+escHtml(p.name)+'</b><br/>'+escHtml(fmtVal(p.value,w.numberFormat))+' ('+((p.value/grandSum)*100).toFixed(1)+'%)'},
       legend:legendOpt,
-      series:[{type:'funnel',left:'8%',right:'8%',top:12,bottom:legendPos==='bottom'&&w.style.showLegend?36:12,sort:'descending',gap:4,label:{show:w.style.showDataLabels!==false,position:'inside',color:'#fff',fontSize:11,fontWeight:600,formatter:p=>p.name+' — '+fmtDataLbl(p.value,w.numberFormat)},data:entries.map((e,i)=>({name:e.label,value:e.value,itemStyle:{color:cFor(e.label,i),opacity:state.crossFilter&&state.crossFilter.field===resolvedCatField&&state.crossFilter.value!==e.label?0.32:1}}))}]
+      series:[{type:'funnel',left:'8%',right:'8%',top:12,bottom:legendPos==='bottom'&&w.style.showLegend?36:12,sort:'descending',gap:4,label:{show:w.style.showDataLabels!==false,position:'inside',color:'#fff',fontSize:11,fontWeight:600,formatter:p=>p.name+' — '+fmtDataLbl(p.value,w.numberFormat)},data:entries.map((e,i)=>({name:e.label,value:e.value,itemStyle:{color:cFor(e.label,i),opacity:hasCrossCat&&!selCrossSet.has(e.label)?0.32:1}}))}]
     });
   } else if(w.type === 'treemap'){
     chart.setOption({
@@ -1867,7 +1911,7 @@ function renderWidget(w, body){
           label: {show:Boolean(w.style.showDataLabels),position:w.style.stacked?'inside':(isH?'right':'top'),color:w.style.stacked?'#fff':theme.mutedTextColor,fontSize:10,formatter:p=>p.value?fmtDataLbl(p.value,w.numberFormat):''},
           data: labels.map(cl=>{
             const sub = rows.filter(r=>String(r[resolvedCatField]??'(Vazio)')===cl && String(r[sField]??'(Vazio)')===sk);
-            return {value: sub.length ? agg(sub.map(r=>r[resolvedValField]), w.aggregation) : 0, itemStyle:{color:sc, opacity:state.crossFilter&&state.crossFilter.field===resolvedCatField&&state.crossFilter.value!==cl?0.32:1}};
+            return {value: sub.length ? agg(sub.map(r=>r[resolvedValField]), w.aggregation) : 0, itemStyle:{color:sc, opacity:hasCrossCat&&!selCrossSet.has(cl)?0.32:1}};
           })
         };
       });
@@ -1945,7 +1989,7 @@ function renderWidget(w, body){
             value:v,
             itemStyle:{
               color: outFlags[i] ? '#f43f5e' : (sColors[labels[i]] || mainCol),
-              opacity: state.crossFilter&&state.crossFilter.field===resolvedCatField&&state.crossFilter.value!==labels[i] ? 0.32 : 1,
+              opacity: hasCrossCat&&!selCrossSet.has(labels[i]) ? 0.32 : 1,
               borderRadius: isLine ? 0 : (isH ? [0,6,6,0] : [6,6,0,0])
             }
           })),
@@ -2027,11 +2071,9 @@ function renderWidget(w, body){
 
   chart.on('click', function(params){
     if(params.name && resolvedCatField && !String(params.name).startsWith('Prev +')){
-      if(state.crossFilter && state.crossFilter.value === params.name && state.crossFilter.sourceWidgetId === w.id){
-        state.crossFilter = null;
-      } else {
-        state.crossFilter = {sourceWidgetId:w.id, sheetName:sheet.name, field:resolvedCatField, value:params.name};
-      }
+      const domEv = params.event && params.event.event;
+      const add = Boolean((domEv && (domEv.shiftKey||domEv.ctrlKey||domEv.metaKey)) || state.multiKeyHeld);
+      toggleCrossFilterState(w.id, sheet.name, resolvedCatField, params.name, add);
       renderDashboard();
     }
   });

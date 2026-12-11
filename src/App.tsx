@@ -3,6 +3,7 @@ import { Minimize2 } from 'lucide-react';
 import {
   ActiveFilter,
   CrossFilter,
+  CrossFilterClick,
   DashboardProject,
   DashboardWidget,
   DEFAULT_ANALYTICS,
@@ -12,6 +13,7 @@ import {
   WorkbookSheet,
 } from './types/dashboard';
 import { createInitialProject, createStarterProject } from './data/sampleWorkbook';
+import { toggleCrossFilter } from './engine/dataProcessor';
 import { getThemeById } from './engine/themes';
 import {
   clearLocalWorkbookCache,
@@ -96,7 +98,27 @@ export default function App() {
   const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null);
   const formulaInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [activeFilters, setActiveFilters] = useState<ActiveFilter[]>([]);
-  const [crossFilter, setCrossFilter] = useState<CrossFilter | null>(null);
+  const [crossFilters, setCrossFilters] = useState<CrossFilter[]>([]);
+
+  const handleCrossFilter = useCallback(
+    (click: CrossFilterClick | null, additive = false) => {
+      if (!click) {
+        setCrossFilters([]);
+        return;
+      }
+      setCrossFilters((prev) => toggleCrossFilter(prev, click, additive));
+    },
+    [],
+  );
+
+  const handleRemoveCrossFilter = useCallback((sourceWidgetId: string, field?: string) => {
+    setCrossFilters((prev) =>
+      prev.filter(
+        (cf) =>
+          !(cf.sourceWidgetId === sourceWidgetId && (!field || cf.field === field)),
+      ),
+    );
+  }, []);
   const syncResolverRef = useRef<((sheets: WorkbookSheet[]) => void) | null>(null);
   const lastSavedSigRef = useRef<string>('');
   const lastRefreshAtRef = useRef<number>(0);
@@ -685,7 +707,7 @@ export default function App() {
     setProject((prev) => applyLayoutTemplateToProject(prev, template));
     setSelectedWidgetId(null);
     setActiveFilters([]);
-    setCrossFilter(null);
+    setCrossFilters([]);
     const totalWidgets = template.pages.reduce((s, p) => s + p.widgets.length, 0);
     showToast(
       `Layout colado (${template.pages.length} pág., ${totalWidgets} visuais) e conectado às abas deste arquivo!`,
@@ -705,7 +727,7 @@ export default function App() {
     );
     setSelectedWidgetId(null);
     setActiveFilters([]);
-    setCrossFilter(null);
+    setCrossFilters([]);
     setLocked(false);
     setSessionPassword('');
   }, []);
@@ -714,7 +736,7 @@ export default function App() {
     setProject(createInitialProject());
     setSelectedWidgetId(null);
     setActiveFilters([]);
-    setCrossFilter(null);
+    setCrossFilters([]);
   }, []);
 
   // Page management
@@ -883,7 +905,7 @@ export default function App() {
   }
 
   const isTopbarNav = project.navigation.style === 'topbar';
-  const activeFilterCount = activeFilters.length + (crossFilter ? 1 : 0);
+  const activeFilterCount = activeFilters.length + crossFilters.length;
   const showEditingChrome = editMode && !zenFullscreen;
 
   return (
@@ -931,7 +953,7 @@ export default function App() {
           onLockNow={() => setLocked(true)}
           onClearAllFilters={() => {
             setActiveFilters([]);
-            setCrossFilter(null);
+            setCrossFilters([]);
           }}
           onExpandFullscreen={
             excelConnected && !dialogBridgeMode
@@ -995,14 +1017,15 @@ export default function App() {
             editMode={showEditingChrome}
             selectedWidgetId={selectedWidgetId}
             activeFilters={activeFilters}
-            crossFilter={crossFilter}
+            crossFilters={crossFilters}
             onSelectWidget={setSelectedWidgetId}
             onUpdateWidget={handleUpdateWidget}
             onDuplicateWidget={handleDuplicateWidget}
             onDeleteWidget={handleDeleteWidget}
             onBringToFront={handleBringToFront}
             onChangeFilter={handleChangeFilter}
-            onCrossFilter={setCrossFilter}
+            onCrossFilter={handleCrossFilter}
+            onRemoveCrossFilter={handleRemoveCrossFilter}
             onQuickAddWidget={handleAddWidget}
             onOpenDataSources={() => setShowDataSources(true)}
             onLoadDemoTemplate={!excelConnected ? handleLoadDemoTemplate : undefined}

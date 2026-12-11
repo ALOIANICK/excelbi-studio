@@ -3,20 +3,26 @@ import { ArrowDown, ArrowUp, Download, Search, X } from 'lucide-react';
 import {
   ActiveFilter,
   CrossFilter,
+  CrossFilterClick,
   DashboardTheme,
   DashboardWidget,
   WorkbookSheet,
 } from '../../types/dashboard';
-import { formatValue, normalizeSearchText, toNumeric } from '../../engine/dataProcessor';
+import {
+  formatValue,
+  getCrossFilterSelectedValues,
+  normalizeSearchText,
+  toNumeric,
+} from '../../engine/dataProcessor';
 
 interface Props {
   widget: DashboardWidget;
   sheets: WorkbookSheet[];
   theme: DashboardTheme;
   activeFilter?: ActiveFilter;
-  crossFilter?: CrossFilter | null;
+  crossFilters?: CrossFilter[];
   onChangeFilter?: (filter: ActiveFilter | null) => void;
-  onCrossFilter?: (cf: CrossFilter | null) => void;
+  onCrossFilter?: (click: CrossFilterClick | null, additive?: boolean) => void;
 }
 
 export const TableWidget: React.FC<Props> = ({
@@ -24,7 +30,7 @@ export const TableWidget: React.FC<Props> = ({
   sheets,
   theme,
   activeFilter,
-  crossFilter,
+  crossFilters = [],
   onChangeFilter,
   onCrossFilter,
 }) => {
@@ -267,32 +273,29 @@ export const TableWidget: React.FC<Props> = ({
                     : 0;
                   const isCrossSelected =
                     !isNum &&
-                    crossFilter &&
-                    crossFilter.field === col &&
-                    crossFilter.value === strVal;
+                    getCrossFilterSelectedValues(crossFilters, sheet?.name, col).has(strVal);
 
                   return (
                     <td
                       key={col}
-                      onClick={() => {
+                      onClick={(e) => {
                         if (isNum || !sheet || !onCrossFilter || !strVal) return;
-                        if (
-                          crossFilter &&
-                          crossFilter.sourceWidgetId === widget.id &&
-                          crossFilter.field === col &&
-                          crossFilter.value === strVal
-                        ) {
-                          onCrossFilter(null);
-                        } else {
-                          onCrossFilter({
+                        const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+                        onCrossFilter(
+                          {
                             sourceWidgetId: widget.id,
                             sheetName: sheet.name,
                             field: col,
                             value: strVal,
-                          });
-                        }
+                          },
+                          additive,
+                        );
                       }}
-                      title={!isNum ? 'Clique para filtrar o dashboard por este valor' : undefined}
+                      title={
+                        !isNum
+                          ? 'Clique para filtrar • Shift+clique para combinar seleções'
+                          : undefined
+                      }
                       className={`relative px-3 py-1.5 whitespace-nowrap ${
                         isNum
                           ? 'text-right font-mono tabular-nums'

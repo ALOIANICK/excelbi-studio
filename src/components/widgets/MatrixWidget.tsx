@@ -10,6 +10,7 @@ import {
 import {
   ActiveFilter,
   CrossFilter,
+  CrossFilterClick,
   DashboardTheme,
   DashboardWidget,
   MatrixValueSpec,
@@ -19,6 +20,7 @@ import {
   AGGREGATION_LABELS,
   buildHierarchicalMatrix,
   formatValue,
+  getCrossFilterSelectedValues,
   MatrixTreeNode,
   normalizeSearchText,
 } from '../../engine/dataProcessor';
@@ -28,9 +30,9 @@ interface Props {
   sheets: WorkbookSheet[];
   theme: DashboardTheme;
   activeFilter?: ActiveFilter;
-  crossFilter: CrossFilter | null;
+  crossFilters: CrossFilter[];
   onChangeFilter?: (filter: ActiveFilter | null) => void;
-  onCrossFilter: (cf: CrossFilter | null) => void;
+  onCrossFilter: (click: CrossFilterClick | null, additive?: boolean) => void;
 }
 
 function collectExpandableIds(nodes: MatrixTreeNode[], out: Set<string>): void {
@@ -47,7 +49,7 @@ export const MatrixWidget: React.FC<Props> = ({
   sheets,
   theme,
   activeFilter,
-  crossFilter,
+  crossFilters,
   onChangeFilter,
   onCrossFilter,
 }) => {
@@ -442,24 +444,31 @@ export const MatrixWidget: React.FC<Props> = ({
               {flatVisibleNodes.map((node) => {
                 const isExpandable = node.children.length > 0;
                 const isExpanded = effectiveExpanded.has(node.id);
-                const isSelected =
-                  crossFilter?.field === node.field && crossFilter.value === node.label;
+                const selectedForField = getCrossFilterSelectedValues(
+                  crossFilters,
+                  sheet?.name,
+                  node.field,
+                );
+                const isSelected = selectedForField.has(node.label);
                 const isParentRow = node.depth === 0 && hasHierarchy;
 
                 return (
                   <tr
                     key={node.id}
-                    onClick={() => {
+                    onClick={(e) => {
                       if (!sheet) return;
-                      if (isSelected) onCrossFilter(null);
-                      else
-                        onCrossFilter({
+                      const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+                      onCrossFilter(
+                        {
                           sourceWidgetId: widget.id,
                           sheetName: sheet.name,
                           field: node.field,
                           value: node.label,
-                        });
+                        },
+                        additive,
+                      );
                     }}
+                    title="Clique para filtrar • Shift+clique para somar seleções"
                     className="cursor-pointer transition-colors hover:bg-sky-500/10"
                     style={{
                       backgroundColor: isSelected

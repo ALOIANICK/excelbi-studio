@@ -15,6 +15,7 @@ import {
   groupAndAggregate,
   inferSheetColumns,
   toIsoDateString,
+  toggleCrossFilter,
   toNumeric,
 } from '../dataProcessor';
 import {
@@ -436,5 +437,55 @@ describe('Percent Formatting, MAX/MIN Formulas, Hierarchical Matrix, Search & Ax
       true,
     );
     expect(reversed.map((r) => r.label)).toEqual(['Março', 'Fevereiro', 'Janeiro']);
+  });
+
+  it('supports Shift+Click multi-select cross-filtering within one visual (OR) and across visuals (AND)', () => {
+    // 1. Click Sudeste on chart w1
+    let cfs = toggleCrossFilter(
+      [],
+      { sourceWidgetId: 'w1', sheetName: 'Vendas', field: 'Regiao', value: 'Sudeste' },
+      false,
+    );
+    expect(cfs).toHaveLength(1);
+    expect(cfs[0].values).toEqual(['Sudeste']);
+
+    // 2. Shift+Click Sul on same chart w1 -> Regiao IN ['Sudeste', 'Sul']
+    cfs = toggleCrossFilter(
+      cfs,
+      { sourceWidgetId: 'w1', sheetName: 'Vendas', field: 'Regiao', value: 'Sul' },
+      true,
+    );
+    expect(cfs).toHaveLength(1);
+    expect(cfs[0].values).toEqual(['Sudeste', 'Sul']);
+
+    // 3. Shift+Click Cloud on another chart w2 -> Regiao IN ['Sudeste','Sul'] AND Categoria IN ['Cloud']
+    cfs = toggleCrossFilter(
+      cfs,
+      { sourceWidgetId: 'w2', sheetName: 'Vendas', field: 'Categoria', value: 'Cloud' },
+      true,
+    );
+    expect(cfs).toHaveLength(2);
+
+    const filteredForKpi = applyFiltersToSheets(mockSheets, [], cfs, 'kpi-1');
+    // Sudeste+Cloud (1000) + Sul+Cloud (1500) = 2 rows
+    expect(filteredForKpi[0].rows).toHaveLength(2);
+    expect(
+      filteredForKpi[0].rows.reduce((s, r) => s + Number(r.Receita), 0),
+    ).toBe(2500);
+
+    // 4. For chart w1 (excludeWidgetId='w1'), w1's own Regiao filter is skipped, but w2's Categoria='Cloud' applies!
+    const filteredForW1 = applyFiltersToSheets(mockSheets, [], cfs, 'w1');
+    expect(filteredForW1[0].rows).toHaveLength(3); // Sudeste, Sul, Nordeste (all Cloud)
+
+    // 5. Shift+Click Sudeste again toggles it off, leaving Sul + Cloud
+    cfs = toggleCrossFilter(
+      cfs,
+      { sourceWidgetId: 'w1', sheetName: 'Vendas', field: 'Regiao', value: 'Sudeste' },
+      true,
+    );
+    expect(cfs[0].values).toEqual(['Sul']);
+    const afterDeselect = applyFiltersToSheets(mockSheets, [], cfs, 'kpi-1');
+    expect(afterDeselect[0].rows).toHaveLength(1);
+    expect(afterDeselect[0].rows[0].Receita).toBe(1500);
   });
 });

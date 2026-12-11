@@ -19,6 +19,7 @@ import {
   ActiveFilter,
   BackgroundConfig,
   CrossFilter,
+  CrossFilterClick,
   DashboardPage,
   DashboardTheme,
   DashboardWidget,
@@ -50,14 +51,15 @@ interface Props {
   editMode: boolean;
   selectedWidgetId: string | null;
   activeFilters: ActiveFilter[];
-  crossFilter: CrossFilter | null;
+  crossFilters: CrossFilter[];
   onSelectWidget: (id: string | null) => void;
   onUpdateWidget: (id: string, patch: Partial<DashboardWidget>) => void;
   onDuplicateWidget: (id: string) => void;
   onDeleteWidget: (id: string) => void;
   onBringToFront: (id: string) => void;
   onChangeFilter: (widgetId: string, filter: ActiveFilter | null) => void;
-  onCrossFilter: (cf: CrossFilter | null) => void;
+  onCrossFilter: (click: CrossFilterClick | null, additive?: boolean) => void;
+  onRemoveCrossFilter?: (sourceWidgetId: string, field?: string) => void;
   onQuickAddWidget?: (type: WidgetType, preset?: 'dateRange' | 'search') => void;
   onOpenDataSources?: () => void;
   onLoadDemoTemplate?: () => void;
@@ -290,7 +292,7 @@ export const DashboardCanvas: React.FC<Props> = ({
   editMode,
   selectedWidgetId,
   activeFilters,
-  crossFilter,
+  crossFilters,
   onSelectWidget,
   onUpdateWidget,
   onDuplicateWidget,
@@ -298,6 +300,7 @@ export const DashboardCanvas: React.FC<Props> = ({
   onBringToFront,
   onChangeFilter,
   onCrossFilter,
+  onRemoveCrossFilter,
   onQuickAddWidget,
   onOpenDataSources,
   onLoadDemoTemplate,
@@ -455,18 +458,34 @@ export const DashboardCanvas: React.FC<Props> = ({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
     >
-      {/* Barra flutuante executiva de Filtro Cruzado (Cross-Filter) ativo */}
-      {crossFilter && (
+      {/* Barra flutuante executiva de Filtro Cruzado (Cross-Filter com suporte a Shift+Clique múltiplo!) */}
+      {crossFilters.length > 0 && (
         <div
           onClick={(e) => e.stopPropagation()}
-          className="sticky top-2 z-50 mx-auto flex w-fit items-center gap-2 rounded-full border border-sky-400/50 bg-slate-950/92 px-3.5 py-1.5 text-xs text-white shadow-xl backdrop-blur-md"
+          className="sticky top-2 z-50 mx-auto flex max-w-[95%] flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-sky-400/50 bg-slate-950/92 px-3.5 py-1.5 text-xs text-white shadow-xl backdrop-blur-md"
         >
-          <Filter className="h-3.5 w-3.5 text-sky-400" />
-          <span>
-            Filtrando por <strong className="text-sky-300">{crossFilter.field}</strong>:{' '}
-            <strong className="rounded bg-sky-500/20 px-1.5 py-0.5 text-white">
-              {crossFilter.value}
-            </strong>
+          <Filter className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+          {crossFilters.map((cf) => (
+            <span
+              key={`${cf.sourceWidgetId}-${cf.field}`}
+              className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/15 px-2 py-0.5 text-[11px]"
+            >
+              <strong className="text-sky-300">{cf.field}:</strong>
+              <span className="font-semibold text-white">{cf.values.join(', ')}</span>
+              {onRemoveCrossFilter && (
+                <button
+                  type="button"
+                  onClick={() => onRemoveCrossFilter(cf.sourceWidgetId, cf.field)}
+                  className="ml-0.5 rounded-full p-0.5 text-sky-200 hover:bg-rose-500/30 hover:text-rose-200"
+                  title="Remover este filtro"
+                >
+                  <X className="h-2.5 w-2.5" />
+                </button>
+              )}
+            </span>
+          ))}
+          <span className="hidden text-[10px] text-slate-400 md:inline">
+            (Shift+clique para combinar)
           </span>
           <button
             type="button"
@@ -696,9 +715,10 @@ export const DashboardCanvas: React.FC<Props> = ({
           const widgetFilteredSheets = applyFiltersToSheets(
             sheets,
             activeFilters,
-            crossFilter,
+            crossFilters,
             widget.id,
           );
+          const widgetCrossFilters = crossFilters.filter((cf) => cf.sourceWidgetId === widget.id);
           const widgetFilter = activeFilters.find((f) => f.widgetId === widget.id);
 
           return (
@@ -879,17 +899,18 @@ export const DashboardCanvas: React.FC<Props> = ({
                       </div>
                     )}
                   </div>
-                  {crossFilter && crossFilter.sourceWidgetId === widget.id && (
+                  {widgetCrossFilters.length > 0 && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation();
-                        onCrossFilter(null);
+                        if (onRemoveCrossFilter) onRemoveCrossFilter(widget.id);
+                        else onCrossFilter(null);
                       }}
-                      title="Limpar filtro deste visual"
-                      className="shrink-0 rounded-full border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 text-[10px] font-semibold text-sky-300 hover:bg-rose-500/25 hover:text-rose-200"
+                      title="Limpar seleção deste visual"
+                      className="max-w-[160px] shrink-0 truncate rounded-full border border-sky-400/50 bg-sky-500/20 px-2 py-0.5 text-[10px] font-semibold text-sky-300 hover:bg-rose-500/25 hover:text-rose-200"
                     >
-                      {crossFilter.value} ×
+                      {widgetCrossFilters.flatMap((cf) => cf.values).join(', ')} ×
                     </button>
                   )}
                 </div>
@@ -903,7 +924,7 @@ export const DashboardCanvas: React.FC<Props> = ({
                   rawSheets={sheets}
                   theme={theme}
                   activeFilter={widgetFilter}
-                  crossFilter={crossFilter}
+                  crossFilters={crossFilters}
                   onChangeFilter={(f) => onChangeFilter(widget.id, f)}
                   onCrossFilter={onCrossFilter}
                 />

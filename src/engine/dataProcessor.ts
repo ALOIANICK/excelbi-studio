@@ -3,6 +3,7 @@ import {
   AggregationType,
   ColumnDataType,
   CrossFilter,
+  CrossFilterClick,
   MatrixValueSpec,
   NumberFormatType,
   SheetColumn,
@@ -123,22 +124,101 @@ export function toIsoDateString(val: unknown): string | null {
   return null;
 }
 
+export function toggleCrossFilter(
+  current: CrossFilter[],
+  click: CrossFilterClick,
+  additive: boolean,
+): CrossFilter[] {
+  if (!additive) {
+    if (
+      current.length === 1 &&
+      current[0].sourceWidgetId === click.sourceWidgetId &&
+      current[0].sheetName === click.sheetName &&
+      current[0].field === click.field &&
+      current[0].values.length === 1 &&
+      current[0].values[0] === click.value
+    ) {
+      return [];
+    }
+    return [
+      {
+        sourceWidgetId: click.sourceWidgetId,
+        sheetName: click.sheetName,
+        field: click.field,
+        values: [click.value],
+      },
+    ];
+  }
+
+  // Modo Shift / Ctrl + Clique: combina seleções na mesma coluna (OU) e entre visuais diferentes (E)
+  const idx = current.findIndex(
+    (cf) =>
+      cf.sourceWidgetId === click.sourceWidgetId &&
+      cf.sheetName === click.sheetName &&
+      cf.field === click.field,
+  );
+  if (idx === -1) {
+    return [
+      ...current,
+      {
+        sourceWidgetId: click.sourceWidgetId,
+        sheetName: click.sheetName,
+        field: click.field,
+        values: [click.value],
+      },
+    ];
+  }
+
+  const existing = current[idx];
+  const nextVals = existing.values.includes(click.value)
+    ? existing.values.filter((v) => v !== click.value)
+    : [...existing.values, click.value];
+
+  if (nextVals.length === 0) {
+    return current.filter((_, i) => i !== idx);
+  }
+  return current.map((cf, i) => (i === idx ? { ...cf, values: nextVals } : cf));
+}
+
+export function getCrossFilterSelectedValues(
+  crossFilters: CrossFilter[],
+  sheetName: string | undefined,
+  field: string | undefined,
+): Set<string> {
+  const out = new Set<string>();
+  if (!sheetName || !field) return out;
+  for (const cf of crossFilters) {
+    if (cf.sheetName === sheetName && cf.field === field) {
+      for (const v of cf.values) out.add(v);
+    }
+  }
+  return out;
+}
+
 export function applyFiltersToSheets(
   sheets: WorkbookSheet[],
   activeFilters: ActiveFilter[],
-  crossFilter: CrossFilter | null,
+  crossFilters: CrossFilter[] | CrossFilter | null,
   excludeWidgetId?: string,
 ): WorkbookSheet[] {
+  const crossList: CrossFilter[] = !crossFilters
+    ? []
+    : Array.isArray(crossFilters)
+      ? crossFilters
+      : [crossFilters];
+
   return sheets.map((sheet) => {
     const relevantFilters = activeFilters.filter(
       (f) => f.sheetName === sheet.name && f.widgetId !== excludeWidgetId,
     );
-    const hasCross =
-      crossFilter &&
-      crossFilter.sheetName === sheet.name &&
-      crossFilter.sourceWidgetId !== excludeWidgetId;
+    const relevantCross = crossList.filter(
+      (cf) =>
+        cf.sheetName === sheet.name &&
+        cf.sourceWidgetId !== excludeWidgetId &&
+        cf.values.length > 0,
+    );
 
-    if (relevantFilters.length === 0 && !hasCross) return sheet;
+    if (relevantFilters.length === 0 && relevantCross.length === 0) return sheet;
 
     const filteredRows = sheet.rows.filter((row) => {
       for (const f of relevantFilters) {
@@ -167,8 +247,8 @@ export function applyFiltersToSheets(
           if (!matched) return false;
         }
       }
-      if (hasCross && crossFilter) {
-        if (String(row[crossFilter.field] ?? '') !== crossFilter.value) return false;
+      for (const cf of relevantCross) {
+        if (!cf.values.includes(String(row[cf.field] ?? ''))) return false;
       }
       return true;
     });

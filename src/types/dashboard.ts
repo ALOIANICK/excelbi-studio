@@ -293,6 +293,13 @@ export interface CrossFilter {
   sourceWidgetId: string;
   sheetName: string;
   field: string;
+  values: string[];
+}
+
+export interface CrossFilterClick {
+  sourceWidgetId: string;
+  sheetName: string;
+  field: string;
   value: string;
 }
 

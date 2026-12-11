@@ -2,6 +2,7 @@ import React from 'react';
 import {
   ActiveFilter,
   CrossFilter,
+  CrossFilterClick,
   DashboardTheme,
   DashboardWidget,
   WorkbookSheet,
@@ -19,9 +20,9 @@ interface Props {
   rawSheets: WorkbookSheet[];
   theme: DashboardTheme;
   activeFilter?: ActiveFilter;
-  crossFilter: CrossFilter | null;
+  crossFilters: CrossFilter[];
   onChangeFilter: (filter: ActiveFilter | null) => void;
-  onCrossFilter: (cf: CrossFilter | null) => void;
+  onCrossFilter: (click: CrossFilterClick | null, additive?: boolean) => void;
 }
 
 export const WidgetRenderer: React.FC<Props> = ({
@@ -30,7 +31,7 @@ export const WidgetRenderer: React.FC<Props> = ({
   rawSheets,
   theme,
   activeFilter,
-  crossFilter,
+  crossFilters,
   onChangeFilter,
   onCrossFilter,
 }) => {
@@ -41,7 +42,7 @@ export const WidgetRenderer: React.FC<Props> = ({
           widget={widget}
           sheets={filteredSheets}
           rawSheets={rawSheets}
-          crossFilter={crossFilter}
+          crossFilters={crossFilters}
           theme={theme}
         />
       );
@@ -52,7 +53,7 @@ export const WidgetRenderer: React.FC<Props> = ({
           sheets={filteredSheets}
           theme={theme}
           activeFilter={activeFilter}
-          crossFilter={crossFilter}
+          crossFilters={crossFilters}
           onChangeFilter={onChangeFilter}
           onCrossFilter={onCrossFilter}
         />
@@ -64,7 +65,7 @@ export const WidgetRenderer: React.FC<Props> = ({
           sheets={filteredSheets}
           theme={theme}
           activeFilter={activeFilter}
-          crossFilter={crossFilter}
+          crossFilters={crossFilters}
           onChangeFilter={onChangeFilter}
           onCrossFilter={onCrossFilter}
         />
@@ -87,7 +88,7 @@ export const WidgetRenderer: React.FC<Props> = ({
           widget={widget}
           sheets={filteredSheets}
           theme={theme}
-          crossFilter={crossFilter}
+          crossFilters={crossFilters}
           onCrossFilter={onCrossFilter}
         />
       );

@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import * as echarts from 'echarts';
 import {
   CrossFilter,
+  CrossFilterClick,
   DashboardTheme,
   DashboardWidget,
   WorkbookSheet,
@@ -10,6 +11,7 @@ import {
   AGGREGATION_LABELS,
   aggregateValues,
   formatValue,
+  getCrossFilterSelectedValues,
   groupAndAggregate,
   toNumeric,
 } from '../../engine/dataProcessor';
@@ -27,8 +29,8 @@ interface Props {
   widget: DashboardWidget;
   sheets: WorkbookSheet[];
   theme: DashboardTheme;
-  crossFilter: CrossFilter | null;
-  onCrossFilter: (cf: CrossFilter | null) => void;
+  crossFilters: CrossFilter[];
+  onCrossFilter: (click: CrossFilterClick | null, additive?: boolean) => void;
 }
 
 function buildLegendOption(
@@ -65,11 +67,32 @@ export const EChartWidget: React.FC<Props> = ({
   widget,
   sheets,
   theme,
-  crossFilter,
+  crossFilters,
   onCrossFilter,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  const multiKeyHeldRef = useRef(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.shiftKey || e.ctrlKey || e.metaKey) multiKeyHeldRef.current = true;
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      multiKeyHeldRef.current = Boolean(e.shiftKey || e.ctrlKey || e.metaKey);
+    };
+    const onBlur = () => {
+      multiKeyHeldRef.current = false;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
 
   const sheet = useMemo(
     () =>
@@ -374,6 +397,8 @@ export const EChartWidget: React.FC<Props> = ({
     const labels = grouped.map((g) => g.label);
     const values = grouped.map((g) => g.value);
     const grandSum = values.reduce((s, v) => s + Math.max(0, v), 0) || 1;
+    const selectedCrossValues = getCrossFilterSelectedValues(crossFilters, sheet.name, catField);
+    const hasCrossOnCat = selectedCrossValues.size > 0;
 
     // PIE / DONUT (com rótulos ricos + Total central no Donut + destaque de seleção cross-filter!)
     if (widget.type === 'pie' || widget.type === 'donut') {
@@ -450,7 +475,7 @@ export const EChartWidget: React.FC<Props> = ({
             trigger: 'item',
             formatter: (p: unknown) => {
               const item = p as { name: string; value: number; percent: number };
-              return `<b>${item.name}</b><br/>${valField}: <strong>${formatValue(item.value, widget.numberFormat)}</strong> (${item.percent}%)<br/><span style="opacity:0.65;font-size:10px">Clique para filtrar o dashboard</span>`;
+              return `<b>${item.name}</b><br/>${valField}: <strong>${formatValue(item.value, widget.numberFormat)}</strong> (${item.percent}%)<br/><span style="opacity:0.65;font-size:10px">Clique para filtrar • Shift+clique para combinar</span>`;
             },
           },
           legend: legendOpt,
@@ -481,18 +506,12 @@ export const EChartWidget: React.FC<Props> = ({
                 smooth: 0.2,
               },
               data: grouped.map((g, idx) => {
-                const isSelectedSlice =
-                  crossFilter &&
-                  crossFilter.field === catField &&
-                  crossFilter.value === g.label;
-                const isDimmed =
-                  crossFilter &&
-                  crossFilter.field === catField &&
-                  crossFilter.value !== g.label;
+                const isSelectedSlice = hasCrossOnCat && selectedCrossValues.has(g.label);
+                const isDimmed = hasCrossOnCat && !selectedCrossValues.has(g.label);
                 return {
                   name: g.label,
                   value: g.value,
-                  selected: Boolean(isSelectedSlice),
+                  selected: isSelectedSlice,
                   itemStyle: {
                     color: colorForKey(g.label, idx),
                     opacity: isDimmed ? 0.3 : 1,
@@ -550,10 +569,7 @@ export const EChartWidget: React.FC<Props> = ({
                 value: g.value,
                 itemStyle: {
                   color: colorForKey(g.label, idx),
-                  opacity:
-                    crossFilter && crossFilter.field === catField && crossFilter.value !== g.label
-                      ? 0.32
-                      : 1,
+                  opacity: hasCrossOnCat && !selectedCrossValues.has(g.label) ? 0.32 : 1,
                 },
               })),
             },
@@ -601,10 +617,7 @@ export const EChartWidget: React.FC<Props> = ({
                 value: g.value,
                 itemStyle: {
                   color: colorForKey(g.label, idx),
-                  opacity:
-                    crossFilter && crossFilter.field === catField && crossFilter.value !== g.label
-                      ? 0.32
-                      : 1,
+                  opacity: hasCrossOnCat && !selectedCrossValues.has(g.label) ? 0.32 : 1,
                 },
               })),
             },
@@ -676,8 +689,7 @@ export const EChartWidget: React.FC<Props> = ({
                 widget.aggregation,
               )
             : 0;
-          const dimmed =
-            crossFilter && crossFilter.field === catField && crossFilter.value !== catLabel;
+          const dimmed = hasCrossOnCat && !selectedCrossValues.has(catLabel);
           return {
             value: v,
             itemStyle: {
@@ -795,8 +807,7 @@ export const EChartWidget: React.FC<Props> = ({
     const mainSeriesColor = colorForKey(valField, 0);
     const paddedMainData = values.map((v, idx) => {
       const label = labels[idx];
-      const dimmed =
-        crossFilter && crossFilter.field === catField && crossFilter.value !== label;
+      const dimmed = hasCrossOnCat && !selectedCrossValues.has(label);
       const isOutlier = outliers[idx];
       const barColor = isOutlier ? '#f43f5e' : seriesColors[label] || mainSeriesColor;
       return {
@@ -1203,7 +1214,7 @@ export const EChartWidget: React.FC<Props> = ({
         series,
       } as echarts.EChartsOption,
     };
-  }, [widget, sheet, sheets, theme, crossFilter, resolvedCategoryField]);
+  }, [widget, sheet, sheets, theme, crossFilters, resolvedCategoryField]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -1214,32 +1225,37 @@ export const EChartWidget: React.FC<Props> = ({
     chart.setOption(option, true);
 
     chart.off('click');
-    chart.on('click', (params: { name?: string }) => {
-      if (
-        !params.name ||
-        !resolvedCategoryField ||
-        !sheet ||
-        widget.type === 'scatter' ||
-        widget.type === 'gauge'
-      ) {
-        return;
-      }
-      if (params.name.startsWith('Prev +')) return;
-      if (
-        crossFilter &&
-        crossFilter.sourceWidgetId === widget.id &&
-        crossFilter.value === params.name
-      ) {
-        onCrossFilter(null);
-      } else {
-        onCrossFilter({
-          sourceWidgetId: widget.id,
-          sheetName: sheet.name,
-          field: resolvedCategoryField,
-          value: params.name,
-        });
-      }
-    });
+    chart.on(
+      'click',
+      (params: {
+        name?: string;
+        event?: { event?: { shiftKey?: boolean; ctrlKey?: boolean; metaKey?: boolean } };
+      }) => {
+        if (
+          !params.name ||
+          !resolvedCategoryField ||
+          !sheet ||
+          widget.type === 'scatter' ||
+          widget.type === 'gauge'
+        ) {
+          return;
+        }
+        if (params.name.startsWith('Prev +')) return;
+        const domEv = params.event?.event;
+        const additive = Boolean(
+          domEv?.shiftKey || domEv?.ctrlKey || domEv?.metaKey || multiKeyHeldRef.current,
+        );
+        onCrossFilter(
+          {
+            sourceWidgetId: widget.id,
+            sheetName: sheet.name,
+            field: resolvedCategoryField,
+            value: params.name,
+          },
+          additive,
+        );
+      },
+    );
 
     const ro = new ResizeObserver(() => {
       chart.resize();
@@ -1249,7 +1265,7 @@ export const EChartWidget: React.FC<Props> = ({
     return () => {
       ro.disconnect();
     };
-  }, [option, widget.id, resolvedCategoryField, widget.type, sheet, crossFilter, onCrossFilter]);
+  }, [option, widget.id, resolvedCategoryField, widget.type, sheet, onCrossFilter]);
 
   useEffect(() => {
     return () => {

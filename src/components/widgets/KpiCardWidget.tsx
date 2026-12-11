@@ -92,7 +92,7 @@ interface Props {
   widget: DashboardWidget;
   sheets: WorkbookSheet[];
   rawSheets?: WorkbookSheet[];
-  crossFilter?: CrossFilter | null;
+  crossFilters?: CrossFilter[];
   theme: DashboardTheme;
 }
 
@@ -100,7 +100,7 @@ export const KpiCardWidget: React.FC<Props> = ({
   widget,
   sheets,
   rawSheets,
-  crossFilter,
+  crossFilters = [],
   theme,
 }) => {
   const sheet = useMemo(
@@ -151,16 +151,18 @@ export const KpiCardWidget: React.FC<Props> = ({
 
     const sharePct =
       unfilteredVal && unfilteredVal > 0 ? (numericVal / unfilteredVal) * 100 : null;
+    const sheetCross = crossFilters.filter((cf) => cf.sheetName === sheet.name);
     const label =
-      crossFilter && crossFilter.sheetName === sheet.name
-        ? crossFilter.value
+      sheetCross.length > 0
+        ? sheetCross.flatMap((cf) => cf.values).slice(0, 3).join(' + ') +
+          (sheetCross.flatMap((cf) => cf.values).length > 3 ? '…' : '')
         : 'Filtrado';
 
     return {
       label,
       sharePct,
     };
-  }, [sheet, rawSheet, rawSheets, widget, computed.value, numericVal, crossFilter]);
+  }, [sheet, rawSheet, rawSheets, widget, computed.value, numericVal, crossFilters]);
 
   const resolvedTarget = useMemo(() => resolveWidgetTarget(widget, sheets), [widget, sheets]);
 
