@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   Activity,
   BarChart3,
+  Copy,
   FileSpreadsheet,
   Layers,
   LayoutDashboard,
@@ -30,6 +31,7 @@ interface Props {
   editMode: boolean;
   onSelectPage: (pageId: string) => void;
   onAddPage: () => void;
+  onDuplicatePage?: (pageId: string) => void;
   onRenamePage: (pageId: string, name: string) => void;
   onDeletePage: (pageId: string) => void;
 }
@@ -42,6 +44,7 @@ export const NavigationMenu: React.FC<Props> = ({
   editMode,
   onSelectPage,
   onAddPage,
+  onDuplicatePage,
   onRenamePage,
   onDeletePage,
 }) => {
@@ -270,17 +273,33 @@ export const NavigationMenu: React.FC<Props> = ({
                   </button>
                 )}
 
-                {editMode && !isRail && pages.length > 1 && editingId !== p.id && (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDeletePage(p.id);
-                    }}
-                    title="Excluir página"
-                    className="absolute right-2 hidden rounded-md p-1 text-rose-300 hover:bg-rose-500/20 group-hover:block"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                {editMode && !isRail && editingId !== p.id && (
+                  <div className="absolute right-1.5 hidden items-center gap-0.5 group-hover:flex">
+                    {onDuplicatePage && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDuplicatePage(p.id);
+                        }}
+                        title="Duplicar página inteira (copia todos os visuais)"
+                        className="rounded-md p-1 text-sky-300 hover:bg-sky-500/20"
+                      >
+                        <Copy className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                    {pages.length > 1 && (
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeletePage(p.id);
+                        }}
+                        title="Excluir página"
+                        className="rounded-md p-1 text-rose-300 hover:bg-rose-500/20"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             );
@@ -307,7 +326,7 @@ export const NavigationMenu: React.FC<Props> = ({
           className="rounded-xl border p-2.5 text-[10px] leading-relaxed"
           style={{ borderColor: theme.menuBorder, color: menuMuted }}
         >
-          Dica: clique duplo em uma página para renomear. Arraste e redimensione os visuais livremente no canvas.
+          Dica: clique duplo para renomear página. Use <strong>Ctrl+C / Ctrl+V</strong> para copiar visuais (ou a página inteira) para outra página.
         </div>
       )}
     </aside>

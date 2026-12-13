@@ -229,3 +229,77 @@ export function applyLayoutTemplateToProject(
     activePageId: activeExists ? template.activePageId : remappedPages[0].id,
   };
 }
+
+// === CTRL+C / CTRL+V DE VISUAIS E LAYOUT DE PÁGINA (ENTRE PÁGINAS E ENTRE ARQUIVOS!) ===
+
+const WIDGET_CLIPBOARD_KEY = 'excelbi-widgets-clipboard-v1';
+
+export interface WidgetClipboardPayload {
+  kind: 'excelbi-widgets-v1';
+  sourcePageId: string;
+  scope: 'widget' | 'page';
+  copiedAt: string;
+  widgets: DashboardWidget[];
+}
+
+let inMemoryWidgetClipboard: WidgetClipboardPayload | null = null;
+
+export function copyWidgetsToClipboard(
+  widgets: DashboardWidget[],
+  sourcePageId: string,
+  scope: 'widget' | 'page',
+): WidgetClipboardPayload {
+  const payload: WidgetClipboardPayload = {
+    kind: 'excelbi-widgets-v1',
+    sourcePageId,
+    scope,
+    copiedAt: new Date().toISOString(),
+    widgets: JSON.parse(JSON.stringify(widgets)),
+  };
+  inMemoryWidgetClipboard = payload;
+  try {
+    localStorage.setItem(WIDGET_CLIPBOARD_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage quota errors
+  }
+  return payload;
+}
+
+export function readWidgetsFromClipboard(): WidgetClipboardPayload | null {
+  try {
+    const raw = localStorage.getItem(WIDGET_CLIPBOARD_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<WidgetClipboardPayload>;
+      if (parsed && parsed.kind === 'excelbi-widgets-v1' && Array.isArray(parsed.widgets) && parsed.widgets.length > 0) {
+        return parsed as WidgetClipboardPayload;
+      }
+    }
+  } catch {
+    // fallback to memory
+  }
+  return inMemoryWidgetClipboard;
+}
+
+export function preparePastedWidgets(
+  payload: WidgetClipboardPayload,
+  targetPageId: string,
+  existingWidgets: DashboardWidget[],
+  destSheets: WorkbookSheet[],
+  samePagePasteCount = 1,
+): DashboardWidget[] {
+  const isSamePage = payload.sourcePageId === targetPageId;
+  const offset = isSamePage ? 24 * Math.max(1, samePagePasteCount) : 0;
+  const maxZ = existingWidgets.reduce((m, w) => Math.max(m, w.zIndex || 1), 1);
+
+  return payload.widgets.map((rawWidget, idx) => {
+    const cloned = JSON.parse(JSON.stringify(rawWidget)) as DashboardWidget;
+    const remapped = remapWidgetToSheets(cloned, destSheets);
+    return {
+      ...remapped,
+      id: `w-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      x: Math.max(0, remapped.x + offset),
+      y: Math.max(0, remapped.y + offset),
+      zIndex: maxZ + 1 + idx,
+    };
+  });
+}

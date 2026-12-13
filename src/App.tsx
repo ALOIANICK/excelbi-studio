@@ -4,6 +4,7 @@ import {
   ActiveFilter,
   CrossFilter,
   CrossFilterClick,
+  DashboardPage,
   DashboardProject,
   DashboardWidget,
   DEFAULT_ANALYTICS,
@@ -39,8 +40,11 @@ import {
 import {
   applyLayoutTemplateToProject,
   copyLayoutTemplate,
+  copyWidgetsToClipboard,
   hasSavedLayoutInClipboard,
+  preparePastedWidgets,
   readLayoutTemplate,
+  readWidgetsFromClipboard,
 } from './services/layoutClipboard';
 import { TopToolbar } from './components/TopToolbar';
 import { FormulaBar } from './components/FormulaBar';
@@ -96,6 +100,7 @@ export default function App() {
   const [editMode, setEditMode] = useState(true);
   const [zenFullscreen, setZenFullscreen] = useState(false);
   const [selectedWidgetId, setSelectedWidgetId] = useState<string | null>(null);
+  const samePagePasteCountRef = useRef<number>(0);
   const formulaInputRef = useRef<HTMLTextAreaElement | null>(null);
   const [activeFilters, setActiveFilters] = useState<ActiveFilter[]>([]);
   const [crossFilters, setCrossFilters] = useState<CrossFilter[]>([]);
@@ -779,6 +784,35 @@ export default function App() {
     setSelectedWidgetId(null);
   };
 
+  const handleDuplicatePage = (pageId: string) => {
+    const source = project.pages.find((p) => p.id === pageId);
+    if (!source) return;
+    const newPageId = `page-${Date.now()}`;
+    const clonedWidgets: DashboardWidget[] = source.widgets.map((w, idx) => ({
+      ...(JSON.parse(JSON.stringify(w)) as DashboardWidget),
+      id: `w-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+    }));
+    const newPage: DashboardPage = {
+      ...(JSON.parse(JSON.stringify(source)) as DashboardPage),
+      id: newPageId,
+      name: `${source.name} (Cópia)`,
+      widgets: clonedWidgets,
+    };
+    setProject((prev) => {
+      const idx = prev.pages.findIndex((p) => p.id === pageId);
+      const nextPages = [...prev.pages];
+      nextPages.splice(idx + 1, 0, newPage);
+      return {
+        ...prev,
+        updatedAt: new Date().toISOString(),
+        pages: nextPages,
+        activePageId: newPageId,
+      };
+    });
+    setSelectedWidgetId(null);
+    showToast(`Página "${source.name}" duplicada (${clonedWidgets.length} visuais)!`, 'ok');
+  };
+
   const handleChangeFilter = (widgetId: string, filter: ActiveFilter | null) => {
     setActiveFilters((prev) => {
       const without = prev.filter((f) => f.widgetId !== widgetId);
@@ -860,7 +894,7 @@ export default function App() {
     }
   };
 
-  // Keyboard shortcuts
+  // Keyboard shortcuts (Esc, Delete, Ctrl+C / Ctrl+V entre páginas e arquivos, Ctrl+D)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -872,6 +906,9 @@ export default function App() {
           target.isContentEditable);
       if (isInput) return;
 
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+
       if (e.key === 'Escape') {
         if (zenFullscreen) {
           setZenFullscreen(false);
@@ -881,18 +918,90 @@ export default function App() {
         } else {
           setSelectedWidgetId(null);
         }
-      } else if (
-        (e.key === 'Delete' || e.key === 'Backspace') &&
-        editMode &&
-        !zenFullscreen &&
-        selectedWidgetId
-      ) {
+        return;
+      }
+
+      if (!editMode || zenFullscreen) return;
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedWidgetId) {
         handleDeleteWidget(selectedWidgetId);
+        return;
+      }
+
+      // Ctrl+C: copia visual selecionado (ou todos os visuais da página se nenhum estiver selecionado!)
+      if (mod && key === 'c' && !e.altKey) {
+        const hasTextSelection = Boolean(window.getSelection()?.toString().trim());
+        if (hasTextSelection) return; // preserva cópia normal de texto selecionado pelo usuário
+
+        if (selectedWidgetId) {
+          const w = activePage.widgets.find((item) => item.id === selectedWidgetId);
+          if (!w) return;
+          e.preventDefault();
+          copyWidgetsToClipboard([w], activePage.id, 'widget');
+          samePagePasteCountRef.current = 0;
+          showToast(
+            `Visual "${w.title}" copiado! Pressione Ctrl+V nesta ou em outra página.`,
+            'ok',
+          );
+        } else if (activePage.widgets.length > 0) {
+          e.preventDefault();
+          copyWidgetsToClipboard(activePage.widgets, activePage.id, 'page');
+          samePagePasteCountRef.current = 0;
+          showToast(
+            `Layout da página "${activePage.name}" copiado (${activePage.widgets.length} visuais)! Vá a outra página e pressione Ctrl+V.`,
+            'ok',
+          );
+        }
+        return;
+      }
+
+      // Ctrl+V: cola visual (ou layout inteiro da página) na página atual mantendo posição exata ao mudar de página!
+      if (mod && key === 'v' && !e.altKey) {
+        const clip = readWidgetsFromClipboard();
+        if (!clip || clip.widgets.length === 0) return;
+        e.preventDefault();
+        if (clip.sourcePageId === activePage.id) {
+          samePagePasteCountRef.current += 1;
+        } else {
+          samePagePasteCountRef.current = 0;
+        }
+        const pasted = preparePastedWidgets(
+          clip,
+          activePage.id,
+          activePage.widgets,
+          project.sheets,
+          samePagePasteCountRef.current,
+        );
+        updateActivePageWidgets((widgets) => [...widgets, ...pasted]);
+        setSelectedWidgetId(pasted.length === 1 ? pasted[0].id : null);
+        showToast(
+          pasted.length === 1
+            ? `Visual "${pasted[0].title}" colado em "${activePage.name}"!`
+            : `${pasted.length} visuais colados em "${activePage.name}"!`,
+          'ok',
+        );
+        return;
+      }
+
+      // Ctrl+D: duplica rapidamente o visual selecionado
+      if (mod && key === 'd' && selectedWidgetId) {
+        e.preventDefault();
+        handleDuplicateWidget(selectedWidgetId);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editMode, zenFullscreen, selectedWidgetId, handleDeleteWidget]);
+  }, [
+    editMode,
+    zenFullscreen,
+    selectedWidgetId,
+    activePage,
+    project.sheets,
+    handleDeleteWidget,
+    handleDuplicateWidget,
+    updateActivePageWidgets,
+    showToast,
+  ]);
 
   if (locked) {
     return (
@@ -1005,6 +1114,7 @@ export default function App() {
               setSelectedWidgetId(null);
             }}
             onAddPage={handleAddPage}
+            onDuplicatePage={handleDuplicatePage}
             onRenamePage={handleRenamePage}
             onDeletePage={handleDeletePage}
           />

@@ -29,7 +29,9 @@ import { stripUnusedColumnsForDashOnly } from '../../services/workbookIO';
 import {
   applyLayoutTemplateToProject,
   buildLayoutTemplate,
+  copyWidgetsToClipboard,
   parseLayoutTemplate,
+  preparePastedWidgets,
 } from '../../services/layoutClipboard';
 import { generateStandaloneHtml } from '../../services/htmlExporter';
 import { buildPivotPatch } from '../widgetConverter';
@@ -282,6 +284,32 @@ describe('Layout Clipboard (Copy & Paste between Workbooks)', () => {
     const kpi = pasted.pages[0].widgets.find((w) => w.type === 'kpi');
     expect(kpi?.sheetName).toBe('BaseVendas');
     expect(kpi?.excelFormula).toContain('BaseVendas[');
+  });
+
+  it('copies & pastes individual visuals or full page layouts via Ctrl+C / Ctrl+V preserving coordinates across pages', () => {
+    const proj = createInitialProject();
+    const page1 = proj.pages[0];
+    const origWidget = page1.widgets[0];
+
+    const clip = copyWidgetsToClipboard([origWidget], page1.id, 'widget');
+
+    // Paste on a DIFFERENT page -> exact same x, y, w, h, brand-new unique id
+    const pastedOther = preparePastedWidgets(clip, 'page-2', [], proj.sheets, 0);
+    expect(pastedOther).toHaveLength(1);
+    expect(pastedOther[0].id).not.toBe(origWidget.id);
+    expect(pastedOther[0].x).toBe(origWidget.x);
+    expect(pastedOther[0].y).toBe(origWidget.y);
+
+    // Paste on the SAME page -> offset by +24px so it doesn't stack invisibly
+    const pastedSame = preparePastedWidgets(clip, page1.id, page1.widgets, proj.sheets, 1);
+    expect(pastedSame[0].x).toBe(origWidget.x + 24);
+    expect(pastedSame[0].y).toBe(origWidget.y + 24);
+
+    // Full-page Ctrl+C / Ctrl+V copies all widgets cleanly
+    const pageClip = copyWidgetsToClipboard(page1.widgets, page1.id, 'page');
+    const pastedPage = preparePastedWidgets(pageClip, 'page-empty', [], proj.sheets, 0);
+    expect(pastedPage).toHaveLength(page1.widgets.length);
+    expect(new Set(pastedPage.map((w) => w.id)).size).toBe(page1.widgets.length);
   });
 });
 
