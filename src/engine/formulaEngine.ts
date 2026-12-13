@@ -290,14 +290,28 @@ export function evaluateExcelFormula(
       return getColumnValues(fallbackSheet, colName);
     }
 
-    // Pattern 2: Sheet[Column] or 'Sheet Name'[Column]
+    // Pattern 2: Sheet[Column], 'Sheet Name'[Column], or Excel TableName[Column]
     const bracketMatch = rawRef.match(/^'?([^'!\[]+)'?\[([^\]]+)\]$/);
     if (bracketMatch) {
-      const sheetName = bracketMatch[1].trim();
+      const sheetOrTable = bracketMatch[1].trim();
       const colName = bracketMatch[2].trim();
-      const sheet = sheetMap.get(sheetName.toLowerCase());
-      if (!sheet) throw new Error(`Aba "${sheetName}" não encontrada`);
-      return getColumnValues(sheet, colName);
+      const sheet = sheetMap.get(sheetOrTable.toLowerCase());
+      if (sheet) {
+        return getColumnValues(sheet, colName);
+      }
+      // Fallback para nome de Tabela Estruturada do Excel (ex: Tabela_Bonus_Principal_1[Coluna]):
+      // procura na aba padrão primeiro, depois em todas as abas integradas que possuam essa coluna!
+      const candidates = [
+        ...(fallbackSheet ? [fallbackSheet] : []),
+        ...sheets.filter((s) => s !== fallbackSheet && s.integrated),
+        ...sheets.filter((s) => s !== fallbackSheet && !s.integrated),
+      ];
+      for (const cand of candidates) {
+        if (findColumnName(cand, colName)) {
+          return getColumnValues(cand, colName);
+        }
+      }
+      throw new Error(`Aba ou tabela "${sheetOrTable}" (coluna "${colName.replace(/\s+/g, ' ')}") não encontrada`);
     }
 
     // Pattern 3: Sheet!A1:B10 or Sheet!B2 or Sheet!ColumnName
@@ -346,9 +360,21 @@ export function evaluateExcelFormula(
     return null;
   };
 
-  function getColumnValues(sheet: WorkbookSheet, colQuery: string): unknown[] {
+  function normalizeColKey(s: string): string {
+    return s.replace(/\s+/g, ' ').trim().toLowerCase();
+  }
+
+  function findColumnName(sheet: WorkbookSheet, colQuery: string): string | null {
     const exact = sheet.columns.find((c) => c.name.toLowerCase() === colQuery.toLowerCase());
-    const colName = exact ? exact.name : colQuery;
+    if (exact) return exact.name;
+    const normQuery = normalizeColKey(colQuery);
+    const fuzzy = sheet.columns.find((c) => normalizeColKey(c.name) === normQuery);
+    return fuzzy ? fuzzy.name : null;
+  }
+
+  function getColumnValues(sheet: WorkbookSheet, colQuery: string): unknown[] {
+    const matched = findColumnName(sheet, colQuery);
+    const colName = matched ?? colQuery;
     return sheet.rows.map((r) => r[colName]);
   }
 
@@ -452,6 +478,42 @@ export function evaluateExcelFormula(
       case 'SOMA':
       case 'SUM':
         return flattenNumbers(args).reduce((s, v) => s + v, 0);
+
+      case 'PRODUTO':
+      case 'PRODUCT': {
+        const nums = flattenNumbers(args);
+        return nums.length ? nums.reduce((p, v) => p * v, 1) : 0;
+      }
+
+      case 'SUBTOTAL': {
+        const rawCode = Math.round(toNumber(args[0]));
+        const code = rawCode >= 100 ? rawCode - 100 : rawCode;
+        const rest = args.slice(1);
+        switch (code) {
+          case 1:
+            return callFunction('MEDIA', rest);
+          case 2:
+            return callFunction('CONT.NUM', rest);
+          case 3:
+            return callFunction('CONT.VALORES', rest);
+          case 4:
+            return callFunction('MAXIMO', rest);
+          case 5:
+            return callFunction('MINIMO', rest);
+          case 6:
+            return callFunction('PRODUTO', rest);
+          case 7:
+          case 8:
+            return callFunction('DESVPAD', rest);
+          case 9:
+            return callFunction('SOMA', rest);
+          case 10:
+          case 11:
+            return callFunction('VAR', rest);
+          default:
+            return callFunction('SOMA', rest);
+        }
+      }
 
       case 'MEDIA':
       case 'AVERAGE': {

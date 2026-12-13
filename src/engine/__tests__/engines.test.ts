@@ -358,6 +358,33 @@ describe('Percent Formatting, MAX/MIN Formulas, Hierarchical Matrix, Search & Ax
     expect(evaluateExcelFormula('=MAIOR(Base Vendas[Crescimento]; 2)', spaceSheets).value).toBeCloseTo(1.255, 5);
   });
 
+  it('evaluates Excel SUBTOTAL(9; ...) with Excel Table names and multiline column headers', () => {
+    const bonusRows = [
+      { 'Proposed Salary\nMar/2027': 11000, 'Salary for Salary Review': 10000 },
+      { 'Proposed Salary\nMar/2027': 22000, 'Salary for Salary Review': 20000 },
+    ];
+    const bonusSheets: WorkbookSheet[] = [
+      {
+        id: 'b1',
+        name: 'Bonus_2027',
+        columns: inferSheetColumns(bonusRows),
+        rows: bonusRows,
+        integrated: true,
+      },
+    ];
+    const formula =
+      '=(SUBTOTAL(9;Tabela_Bonus_Principal_1[Proposed Salary\nMar/2027])/SUBTOTAL(9;Tabela_Bonus_Principal_1[Salary for Salary Review]))-1';
+    const res = evaluateExcelFormula(formula, bonusSheets, 'Bonus_2027');
+    expect(res.error).toBeUndefined();
+    expect(res.value).toBeCloseTo(0.1, 6); // 33000/30000 - 1 = 10%
+    expect(formatValue(res.value, 'percent')).toBe('10%');
+
+    // Also works when pasted with space instead of newline
+    const formulaSpace =
+      '=(SUBTOTAL(9;Tabela_Bonus_Principal_1[Proposed Salary Mar/2027])/SUBTOTAL(9;Tabela_Bonus_Principal_1[Salary for Salary Review]))-1';
+    expect(evaluateExcelFormula(formulaSpace, bonusSheets, 'Bonus_2027').value).toBeCloseTo(0.1, 6);
+  });
+
   it('builds 3-level hierarchical matrix with multiple per-field aggregations', () => {
     const hierRows = [
       { Pais: 'Brasil', Estado: 'SP', Categoria: 'Cloud', Receita: 1000, Taxa: 9.35 },

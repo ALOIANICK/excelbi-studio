@@ -328,12 +328,27 @@ export function stripUnusedColumnsForDashOnly(project: DashboardProject): Workbo
       const formulas = [w.excelFormula, w.comparisonFormula, w.textContent].filter(
         Boolean,
       ) as string[];
+      const normCol = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
       for (const f of formulas) {
         const matches = f.matchAll(/'([^']+)'\[([^\]]+)\]|([A-Za-zÀ-ÿ0-9_]+)\[([^\]]+)\]/g);
         for (const m of matches) {
           const sName = m[1] || m[3];
           const cName = m[2] || m[4];
-          ensureSet(sName)?.add(cName);
+          const exactSheet = project.sheets.find(
+            (s) => s.name.toLowerCase() === sName.toLowerCase(),
+          );
+          if (exactSheet) {
+            const matchedCol = exactSheet.columns.find((c) => normCol(c.name) === normCol(cName));
+            ensureSet(exactSheet.name)?.add(matchedCol ? matchedCol.name : cName);
+          } else {
+            // Nome de Tabela Estruturada do Excel -> localiza a aba que contém essa coluna
+            for (const sh of project.sheets) {
+              const matchedCol = sh.columns.find((c) => normCol(c.name) === normCol(cName));
+              if (matchedCol) {
+                ensureSet(sh.name)?.add(matchedCol.name);
+              }
+            }
+          }
         }
       }
     }

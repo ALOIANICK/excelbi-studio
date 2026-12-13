@@ -575,11 +575,35 @@ function evalExcelFormula(formulaInput, defaultSheetName, useRaw){
   if(!expr) return null;
 
   const getRows = (sName) => useRaw ? getRawRows(sName || defaultSheetName) : getFilteredRows(sName || defaultSheetName);
+  const normColKey = s => String(s||'').replace(/\\s+/g,' ').trim().toLowerCase();
+  const findColInSheet = (sh, colQ) => {
+    if(!sh || !sh.columns) return null;
+    const ex = sh.columns.find(c=>c.name.toLowerCase()===colQ.toLowerCase());
+    if(ex) return ex.name;
+    const nq = normColKey(colQ);
+    const fz = sh.columns.find(c=>normColKey(c.name)===nq);
+    return fz ? fz.name : null;
+  };
+  const readSheetCol = (sName, colQ) => {
+    const exactSheet = (state.project.sheets || []).find(s=>s.name.toLowerCase()===String(sName||'').toLowerCase());
+    if(exactSheet){
+      const cn = findColInSheet(exactSheet, colQ) || colQ;
+      return getRows(exactSheet.name).map(r=>r[cn]);
+    }
+    const defSh = getSheet(defaultSheetName);
+    const cands = [...(defSh?[defSh]:[]), ...(state.project.sheets||[]).filter(s=>s!==defSh)];
+    for(const sh of cands){
+      const cn = findColInSheet(sh, colQ);
+      if(cn) return getRows(sh.name).map(r=>r[cn]);
+    }
+    return getRows(sName).map(r=>r[colQ]);
+  };
   const resolveColRef = (raw) => {
+    if(raw.startsWith('[') && raw.endsWith(']')) return readSheetCol(defaultSheetName, raw.slice(1,-1).trim());
     const bm = raw.match(/^'?([^'!\\[]+)'?\\[([^\\]]+)\\]$/);
-    if(bm) return getRows(bm[1].trim()).map(r=>r[bm[2].trim()]);
+    if(bm) return readSheetCol(bm[1].trim(), bm[2].trim());
     const am = raw.match(/^'?([^'!]+)'?!(.+)$/);
-    if(am) return getRows(am[1].trim()).map(r=>r[am[2].trim()]);
+    if(am) return readSheetCol(am[1].trim(), am[2].trim());
     return [];
   };
 
@@ -692,6 +716,19 @@ function evalExcelFormula(formulaInput, defaultSheetName, useRaw){
   function callFn(rawName, args){
     const fn = normFn(rawName);
     if(fn==='SOMA'||fn==='SUM') return flatNums(args).reduce((a,b)=>a+b,0);
+    if(fn==='PRODUTO'||fn==='PRODUCT'){ const n=flatNums(args); return n.length?n.reduce((p,v)=>p*v,1):0; }
+    if(fn==='SUBTOTAL'){
+      const rc = Math.round(toNum(args[0])), code = rc>=100 ? rc-100 : rc, rest = args.slice(1);
+      if(code===1) return callFn('MEDIA', rest);
+      if(code===2) return callFn('CONT.NUM', rest);
+      if(code===3) return callFn('CONT.VALORES', rest);
+      if(code===4) return callFn('MAXIMO', rest);
+      if(code===5) return callFn('MINIMO', rest);
+      if(code===6) return callFn('PRODUTO', rest);
+      if(code===7||code===8) return callFn('DESVPAD', rest);
+      if(code===10||code===11){ const sd = computeStats(flatNums(rest)).stdDev; return sd*sd; }
+      return callFn('SOMA', rest);
+    }
     if(fn==='MEDIA'||fn==='AVERAGE'){ const n=flatNums(args); return n.length?n.reduce((a,b)=>a+b,0)/n.length:0; }
     if(fn==='CONT.NUM'||fn==='COUNT') return flatNums(args).length;
     if(fn==='CONT.VALORES'||fn==='COUNTA') return args.reduce((c,a)=>c+(Array.isArray(a)?a.filter(x=>x!=null&&x!=='').length:(a!=null&&a!==''?1:0)),0);
